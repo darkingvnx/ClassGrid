@@ -98,7 +98,8 @@ jobs:
           Copy-Item "apps\teacher-console\src-tauri\target\release\bundle\msi\*.msi" release-teacher\
           Copy-Item "dist-msi\ClassGridStudent_1.0.0_x64.msi" release-student\
           Copy-Item "target\release\license-generator.exe" release-student\
-          Get-FileHash release-teacher\*, release-student\* -Algorithm SHA256 | Format-Table -AutoSize > release-student\SHA256SUMS.txt
+          Get-FileHash release-teacher\*, release-student\* -Algorithm SHA256 | Format-Table -AutoSize | Out-File -FilePath SHA256SUMS.txt -Encoding utf8
+          Move-Item -Force SHA256SUMS.txt release-student\SHA256SUMS.txt
 
       - name: Upload 1. Teacher Console Installer (Windows x64)
         uses: actions/upload-artifact@v4
