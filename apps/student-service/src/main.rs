@@ -3,21 +3,16 @@ use std::time::Duration;
 
 use classgrid_license::{decode_key_bytes, now_unix_secs, verify_seat_lease_student_side};
 use classgrid_net::multicast_fec::FecFrameReassembler;
+use classgrid_net::secure_transport::{
+    connect_noise_client, derive_classroom_psk, derive_media_session_key, MediaShardCipher,
+};
 use classgrid_proto::control::{ControlMessage, StudentCapabilities};
-use classgrid_proto::media::BroadcastShardPacket;
-use classgrid_proto::{read_frame, write_frame};
 use classgrid_sys::self_protect::harden_current_process_dacl;
 use ed25519_dalek::VerifyingKey;
 use tokio::net::{TcpStream, UdpSocket};
 use tracing::{info, warn};
 
 /// Entry point for `ClassGrid.Service.exe` (Windows Session 0 `NT AUTHORITY\SYSTEM`).
-///
-/// Responsibilities:
-/// - Applies DACL process hardening (`SYSTEM`-only terminate permissions).
-/// - Maintains LAN control connection + Dual-Side Ed25519 license verification.
-/// - Runs zero-transcoding UDP FEC Receiver & Relay Tree forwarder.
-/// - Supervises `ClassGrid.SessionHost.exe` in the interactive User Session.
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
@@ -39,7 +34,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(String::from)
         .or_else(|| std::env::var("COMPUTERNAME").ok())
         .unwrap_or_else(|| "STUDENT-01".to_string());
+    let classroom_pass = flag_value(&args, "--classroom-key").unwrap_or("ClassGrid-Default-Room");
     let pubkey_path = flag_value(&args, "--pubkey");
+
+    let classroom_psk = derive_classroom_psk(classroom_pass);
+    let media_cipher = MediaShardCipher::new(&derive_media_session_key(classroom_pass, 1));
 
     let vendor_vk = pubkey_path.map(|p| {
         let raw = std::fs::read_to_string(p).expect("failed to read vendor pubkey");
@@ -50,7 +49,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let media_sock = UdpSocket::bind("0.0.0.0:0").await?;
     let media_port = media_sock.local_addr()?.port();
     info!(
-        "ClassGrid Student Service started (machine_id={}, media_udp_port={})",
+        "ClassGrid Student Service started (machine_id={}, media_udp_port={}, encrypted=Noise_XXpsk3)",
         machine_id, media_port
     );
 
@@ -62,7 +61,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    let mut stream = TcpStream::connect(teacher_addr).await?;
+    let tcp = TcpStream::connect(teacher_addr).await?;
+    let (mut ctrl_reader, mut ctrl_writer) = connect_noise_client(tcp, &classroom_psk).await?;
+
     let reg = ControlMessage::Register {
         machine_id: machine_id.clone(),
         capabilities: StudentCapabilities {
@@ -78,9 +79,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             udp_media_port: media_port,
         },
     };
-    write_frame(&mut stream, &reg).await?;
+    ctrl_writer.send(&reg).await?;
 
-    let ack: ControlMessage = read_frame(&mut stream).await?;
+    let ack: ControlMessage = ctrl_reader.recv().await?;
     match ack {
         ControlMessage::RegisterAck {
             accepted: true,
@@ -110,7 +111,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // Main event loop: handle control commands + relay UDP FEC broadcast shards
+    // Dedicated cancel-safe control reader task: prevents UDP/timer select branches
+    // from ever cancelling `ctrl_reader.recv()` mid-frame and desynchronizing Noise nonces.
+    let (ctrl_tx, mut ctrl_rx) = tokio::sync::mpsc::channel::<ControlMessage>(64);
+    tokio::spawn(async move {
+        while let Ok(msg) = ctrl_reader.recv::<ControlMessage>().await {
+            if ctrl_tx.send(msg).await.is_err() {
+                break;
+            }
+        }
+    });
+
     let mut relay_children: Vec<SocketAddr> = Vec::new();
     let mut reassembler = FecFrameReassembler::new(16);
     let mut udp_buf = vec![0u8; 2048];
@@ -125,14 +136,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     cpu_usage_pct: 1,
                     ram_usage_mb: 14,
                 };
-                if write_frame(&mut stream, &hb).await.is_err() {
-                    warn!("Lost control connection to Teacher");
+                if ctrl_writer.send(&hb).await.is_err() {
+                    warn!("Lost encrypted control connection to Teacher");
                     break;
                 }
             }
-            ctrl = read_frame::<_, ControlMessage>(&mut stream) => {
+            ctrl = ctrl_rx.recv() => {
                 match ctrl {
-                    Ok(ControlMessage::AssignRelayTree(assign)) => {
+                    Some(ControlMessage::AssignRelayTree(assign)) => {
                         info!(
                             "Relay Tree assigned: tier={}, children={}",
                             assign.tier,
@@ -140,26 +151,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         );
                         relay_children = assign.children_addrs;
                     }
-                    Ok(ControlMessage::SetLockScreen { locked, message, failsafe_timeout_secs }) => {
+                    Some(ControlMessage::SetLockScreen { locked, message, failsafe_timeout_secs }) => {
                         info!("LockScreen={locked} (failsafe={failsafe_timeout_secs}s): {message}");
                     }
-                    Ok(_) => {}
-                    Err(e) => {
-                        warn!("Control channel closed: {e}");
+                    Some(_) => {}
+                    None => {
+                        warn!("Encrypted control channel closed");
                         break;
                     }
                 }
             }
             udp = media_sock.recv_from(&mut udp_buf) => {
                 if let Ok((n, _src)) = udp {
-                    // Zero-transcoding relay forwarding to downstream tree children first (< 0.2ms)
+                    // Forward encrypted UDP shard directly to downstream children (zero decrypt/re-encrypt!)
                     for child in &relay_children {
                         let _ = media_sock.send_to(&udp_buf[..n], child).await;
                     }
-                    if let Ok(pkt) = BroadcastShardPacket::from_bytes(&udp_buf[..n]) {
+                    if let Ok(pkt) = media_cipher.open_packet(&udp_buf[..n]) {
                         if let Ok(Some(frame)) = reassembler.push_shard(pkt) {
                             tracing::debug!(
-                                "Decoded broadcast frame_id={} ({:?}, {} bytes, fec={})",
+                                "Authenticated & decoded broadcast frame_id={} ({:?}, {} bytes, fec={})",
                                 frame.frame_id,
                                 frame.frame_kind,
                                 frame.payload.len(),

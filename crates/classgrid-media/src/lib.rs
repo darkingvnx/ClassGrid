@@ -1,4 +1,8 @@
+pub mod d3d11_viewer_win;
 pub mod dxgi_win;
+pub mod h264_nal;
+pub mod mf_codec_win;
+pub mod nv12;
 pub mod scaler;
 
 use std::time::{Duration, Instant};
@@ -7,7 +11,13 @@ use classgrid_proto::media::FrameKind;
 use xxhash_rust::xxh3::xxh3_64;
 
 #[cfg(windows)]
+pub use d3d11_viewer_win::viewer_win::D3D11BroadcastViewer;
+#[cfg(windows)]
 pub use dxgi_win::dxgi_win::{switch_thread_to_active_input_desktop, CaptureOutcome, DxgiDuplicator};
+pub use h264_nal::{parse_annex_b_nals, NalUnit, NalUnitType, SpsPpsStreamSanitizer};
+#[cfg(windows)]
+pub use mf_codec_win::mf_win::{H264EncoderConfig, MfH264Decoder, MfH264Encoder, MfRuntimeGuard};
+pub use nv12::{bgra_to_nv12, nv12_to_bgra};
 pub use scaler::{compute_dirty_bounding_rect, downscale_bgra, extract_dirty_tile, DirtyRect};
 
 /// Configuration for Variable Frame Rate (VFR) + Periodic IDR + Hybrid Sharp-Text Refine.
@@ -33,13 +43,9 @@ impl Default for BroadcastPipelineConfig {
 /// crisp code/text readability and rapid recovery (< 1.5s) from packet drops.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncodeDecision {
-    /// Screen unchanged and already sharp -> emit 0 bytes (0% GPU/network load).
     SkipStatic,
-    /// Emit an IDR Keyframe (periodic 1.5s or in response to coalesced PLI request).
     EmitIdrKeyframe,
-    /// Emit a normal H.264/HEVC P-frame.
     EmitDeltaPFrame,
-    /// Screen settled after motion -> emit 1 crisp lossless Sharp-Text refine frame.
     EmitSharpTextTile,
 }
 
@@ -65,18 +71,14 @@ impl AdaptiveFrameScheduler {
         }
     }
 
-    /// Registers a PLI (Picture Loss Indication) from any of the 80 students.
-    /// Multiple PLIs arriving within a 300ms window are coalesced into a single IDR Keyframe.
     pub fn register_pli(&mut self, now: Instant) {
         self.pending_pli_coalesce_since.get_or_insert(now);
     }
 
-    /// Computes XXHash3-64 over a frame/thumbnail buffer to detect unchanged frames in nanoseconds.
     pub fn hash_frame(pixels: &[u8]) -> u64 {
         xxh3_64(pixels)
     }
 
-    /// Decides what frame type (if any) to encode on this tick.
     pub fn decide(&mut self, frame_hash: u64, now: Instant) -> EncodeDecision {
         let changed = self.last_frame_hash != Some(frame_hash);
 
@@ -131,8 +133,6 @@ impl AdaptiveFrameScheduler {
     }
 }
 
-/// Computes deterministic staggered thumbnail phase offset (`0..interval_ms`) per machine
-/// so 80 students never burst thumbnails to the Teacher NIC on the exact same millisecond.
 pub fn staggered_thumbnail_offset_ms(machine_id: &str, interval_ms: u32) -> u64 {
     if interval_ms == 0 {
         return 0;
@@ -198,10 +198,8 @@ mod tests {
 
     #[test]
     fn downscaler_and_dirty_rect_extract_changed_region() {
-        // 16x8 BGRA frame
         let mut prev = vec![10u8; 16 * 8 * 4];
         let mut curr = prev.clone();
-        // Modify a 3x2 patch at (x=4..=6, y=2..=3)
         for y in 2..=3 {
             for x in 4..=6 {
                 let off = (y * 16 + x) * 4;
@@ -219,17 +217,66 @@ mod tests {
                 height: 2
             }
         );
-
         let tile = extract_dirty_tile(&curr, 16, rect);
         assert_eq!(tile.len(), 3 * 2 * 4);
         assert_eq!(&tile[0..4], &[200, 100, 50, 255]);
 
-        // Downscale 16x8 -> 4x2
         let thumb = downscale_bgra(&curr, 16, 8, 4, 2);
         assert_eq!(thumb.len(), 4 * 2 * 4);
 
-        // Identical frames -> None
         prev.copy_from_slice(&curr);
         assert!(compute_dirty_bounding_rect(&prev, &curr, 16, 8).is_none());
+    }
+
+    #[test]
+    fn bgra_to_nv12_and_back_preserves_primary_colors() {
+        // 4x4 pure red BGRA image (B=0, G=0, R=255, A=255)
+        let mut bgra = Vec::with_capacity(4 * 4 * 4);
+        for _ in 0..16 {
+            bgra.extend_from_slice(&[0u8, 0, 255, 255]);
+        }
+        let nv12 = bgra_to_nv12(&bgra, 4, 4).unwrap();
+        assert_eq!(nv12.len(), 4 * 4 * 3 / 2);
+
+        let restored = nv12_to_bgra(&nv12, 4, 4).unwrap();
+        assert_eq!(restored.len(), bgra.len());
+        // BT.601 studio-range quantization tolerance <= 4/255
+        assert!(restored[0] <= 4, "B should be near 0, got {}", restored[0]);
+        assert!(restored[1] <= 4, "G should be near 0, got {}", restored[1]);
+        assert!(restored[2] >= 250, "R should be near 255, got {}", restored[2]);
+        assert_eq!(restored[3], 255);
+    }
+
+    #[test]
+    fn sps_pps_sanitizer_prepends_parameter_sets_to_periodic_idr() {
+        let mut sanitizer = SpsPpsStreamSanitizer::new();
+
+        // Frame 1: Initial keyframe contains SPS (0x67) + PPS (0x68) + IDR (0x65)
+        let first_idr: Vec<u8> = [
+            &[0, 0, 0, 1, 0x67, 0x4D, 0x40, 0x28][..],
+            &[0, 0, 0, 1, 0x68, 0xEE, 0x3C, 0x80][..],
+            &[0, 0, 0, 1, 0x65, 0x88, 0x84, 0x01][..],
+        ]
+        .concat();
+        let (out1, is_idr1) = sanitizer.process_encoded_frame(&first_idr);
+        assert!(is_idr1);
+        assert!(sanitizer.has_parameter_sets());
+        assert_eq!(out1, first_idr);
+
+        // Frame 2: Delta P-frame (0x41) passes untouched
+        let p_frame = vec![0, 0, 0, 1, 0x41, 0x9A, 0x22, 0x33];
+        let (out2, is_idr2) = sanitizer.process_encoded_frame(&p_frame);
+        assert!(!is_idr2);
+        assert_eq!(out2, p_frame);
+
+        // Frame 3: Periodic IDR emitted by HW encoder WITHOUT inline SPS/PPS!
+        let bare_idr = vec![0, 0, 0, 1, 0x65, 0x99, 0x77, 0x55];
+        let (out3, is_idr3) = sanitizer.process_encoded_frame(&bare_idr);
+        assert!(is_idr3);
+        let nals = parse_annex_b_nals(&out3);
+        assert_eq!(nals.len(), 3);
+        assert_eq!(nals[0].nal_type, NalUnitType::Sps);
+        assert_eq!(nals[1].nal_type, NalUnitType::Pps);
+        assert_eq!(nals[2].nal_type, NalUnitType::IdrSlice);
     }
 }

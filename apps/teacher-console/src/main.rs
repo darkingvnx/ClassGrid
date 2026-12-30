@@ -9,11 +9,11 @@ use classgrid_license::{
 };
 use classgrid_net::multicast_fec::{encode_frame_fec, FecProfile, TokenBucketPacer};
 use classgrid_net::relay_tree::{build_relay_tree, RelayPeer};
-use classgrid_proto::control::{
-    ControlMessage, SeatLeasePacket, StudentCapabilities,
+use classgrid_net::secure_transport::{
+    accept_noise_server, derive_classroom_psk, derive_media_session_key, MediaShardCipher,
 };
+use classgrid_proto::control::{ControlMessage, SeatLeasePacket, StudentCapabilities};
 use classgrid_proto::media::FrameKind;
-use classgrid_proto::{read_frame, write_frame};
 use ed25519_dalek::VerifyingKey;
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::{mpsc, Mutex};
@@ -37,7 +37,7 @@ struct TeacherState {
 
 impl TeacherState {
     /// Recomputes the balanced K=5 Hierarchical Relay Tree across all connected students
-    /// and pushes `AssignRelayTree` to every node over the Control Channel.
+    /// and pushes `AssignRelayTree` to every node over the Noise-encrypted Control Channel.
     fn rebuild_and_push_relay_tree(&mut self, stream_id: u32) {
         let peers: Vec<RelayPeer> = self
             .students
@@ -78,10 +78,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .parse()?;
     let license_path = flag_value(&args, "--license").expect("missing --license <path.cglic>");
     let pubkey_path = flag_value(&args, "--pubkey").expect("missing --pubkey <vendor.pub>");
+    let classroom_pass = flag_value(&args, "--classroom-key").unwrap_or("ClassGrid-Default-Room");
     let auto_broadcast = args.iter().any(|a| a == "--auto-broadcast");
     let broadcast_fps: u64 = flag_value(&args, "--fps")
         .and_then(|s| s.parse().ok())
         .unwrap_or(10);
+
+    let classroom_psk = Arc::new(derive_classroom_psk(classroom_pass));
+    let media_cipher = Arc::new(MediaShardCipher::new(&derive_media_session_key(
+        classroom_pass,
+        1,
+    )));
 
     // 1. Offline Ed25519 License Verification + Fuzzy 2-of-3 HWID check
     let pub_raw = std::fs::read_to_string(pubkey_path)?;
@@ -92,7 +99,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let payload = verify_teacher_license(&license_token, &verifying_key, &local_hwid, now_unix_secs())?;
 
     info!(
-        "Teacher License Verified: org='{}', edition={}, max_seats={}, perpetual={}",
+        "Teacher License Verified: org='{}', edition={}, max_seats={}, perpetual={}, crypto=Noise_XXpsk3+ChaCha20Poly1305",
         payload.org,
         payload.edition,
         payload.max_seats,
@@ -111,12 +118,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         teacher_media_addr,
     }));
 
-    // 2. Spawn Broadcast 1-to-80 Engine (FEC + Token-Bucket Pacer + Hierarchical Relay Tree K=5)
+    // 2. Spawn Encrypted Broadcast 1-to-80 Engine (FEC + ChaCha20-Poly1305 AEAD + Pacer + Relay Tree K=5)
     if auto_broadcast {
         let state_bcast = state.clone();
         let sock_bcast = media_sock.clone();
+        let cipher_bcast = media_cipher.clone();
         tokio::spawn(async move {
-            run_broadcast_loop(state_bcast, sock_bcast, broadcast_fps).await;
+            run_broadcast_loop(state_bcast, sock_bcast, cipher_bcast, broadcast_fps).await;
         });
     }
 
@@ -141,18 +149,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    // 4. Accept Student TCP Control Connections
+    // 4. Accept Noise-Encrypted Student TCP Control Connections
     let listener = TcpListener::bind(bind_addr).await?;
     info!(
-        "ClassGrid Teacher Core listening on {} (media UDP={})",
+        "ClassGrid Teacher Core listening on {} (media UDP={}, encrypted)",
         bind_addr, teacher_media_addr
     );
 
     loop {
         let (stream, peer_addr) = listener.accept().await?;
         let state_conn = state.clone();
+        let psk_conn = classroom_psk.clone();
         tokio::spawn(async move {
-            if let Err(e) = handle_student_connection(stream, peer_addr, state_conn).await {
+            if let Err(e) = handle_student_connection(stream, peer_addr, state_conn, &psk_conn).await {
                 tracing::debug!("Student connection {peer_addr} ended: {e}");
             }
         });
@@ -163,10 +172,12 @@ async fn handle_student_connection(
     stream: TcpStream,
     peer_addr: SocketAddr,
     state: Arc<Mutex<TeacherState>>,
+    classroom_psk: &[u8; 32],
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let (mut reader, mut writer) = stream.into_split();
+    // Establish mutual-auth Noise_XXpsk3 encrypted channel before exchanging any application message
+    let (mut reader, mut writer) = accept_noise_server(stream, classroom_psk).await?;
 
-    let first: ControlMessage = read_frame(&mut reader).await?;
+    let first: ControlMessage = reader.recv().await?;
     let (machine_id, capabilities) = match first {
         ControlMessage::Register {
             machine_id,
@@ -196,7 +207,6 @@ async fn handle_student_connection(
                         tx,
                     },
                 );
-                // Rebalance K=5 Relay Tree whenever classroom roster changes
                 st.rebuild_and_push_relay_tree(1);
                 ControlMessage::RegisterAck {
                     accepted: true,
@@ -215,23 +225,21 @@ async fn handle_student_connection(
     };
 
     let accepted = matches!(ack, ControlMessage::RegisterAck { accepted: true, .. });
-    write_frame(&mut writer, &ack).await?;
+    writer.send(&ack).await?;
     if !accepted {
         return Ok(());
     }
 
-    // Writer task for outbound Teacher -> Student control messages
     let writer_handle = tokio::spawn(async move {
         while let Some(msg) = rx.recv().await {
-            if write_frame(&mut writer, &msg).await.is_err() {
+            if writer.send(&msg).await.is_err() {
                 break;
             }
         }
     });
 
-    // Reader loop for inbound Student -> Teacher control/thumbnail messages
     loop {
-        match read_frame::<_, ControlMessage>(&mut reader).await {
+        match reader.recv::<ControlMessage>().await {
             Ok(ControlMessage::Heartbeat { machine_id, .. }) => {
                 let mut st = state.lock().await;
                 let _ = st.seat_mgr.acquire_or_renew(&machine_id, now_unix_secs());
@@ -255,11 +263,12 @@ async fn handle_student_connection(
     Ok(())
 }
 
-/// Pushes FEC-encoded frames paced via Token Bucket to ONLY the Tier-1 Relay Super-Nodes
-/// (max 5 streams out of Teacher NIC -> handles 80+ machines smoothly on 100Mbps switches).
+/// Pushes FEC-encoded + ChaCha20-Poly1305 AEAD encrypted frames paced via Token Bucket
+/// to ONLY the Tier-1 Relay Super-Nodes (max 5 streams out of Teacher NIC).
 async fn run_broadcast_loop(
     state: Arc<Mutex<TeacherState>>,
     sock: Arc<UdpSocket>,
+    media_cipher: Arc<MediaShardCipher>,
     fps: u64,
 ) {
     let interval = Duration::from_millis((1000 / fps.max(1)).max(16));
@@ -279,7 +288,6 @@ async fn run_broadcast_loop(
         };
 
         frame_id = frame_id.wrapping_add(1);
-        // Periodic IDR Keyframe every 15 frames (~1.5s at 10fps)
         let is_idr = frame_id % 15 == 1;
         let (kind, payload_len) = if is_idr {
             (FrameKind::IdrKeyframe, 28_000usize)
@@ -287,7 +295,6 @@ async fn run_broadcast_loop(
             (FrameKind::DeltaPFrame, 8_000usize)
         };
 
-        // Synthetic deterministic frame payload (allows clients to verify bit-exact FEC recovery)
         let mut payload = vec![0u8; payload_len];
         for (i, b) in payload.iter_mut().enumerate() {
             *b = ((frame_id as usize + i) % 251) as u8;
@@ -303,7 +310,9 @@ async fn run_broadcast_loop(
         };
 
         for shard in shards {
-            let wire = shard.to_bytes();
+            let Ok(wire) = media_cipher.seal_packet(&shard) else {
+                continue;
+            };
             let wait = pacer.reserve(wire.len() * targets.len());
             if !wait.is_zero() {
                 tokio::time::sleep(wait).await;

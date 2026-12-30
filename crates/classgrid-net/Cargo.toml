@@ -10,4 +10,7 @@ socket2.workspace = true
 reed-solomon-simd.workspace = true
 sha2.workspace = true
 bincode.workspace = true
+serde.workspace = true
+snow.workspace = true
+chacha20poly1305.workspace = true
 thiserror.workspace = true

@@ -2,6 +2,7 @@ pub mod discovery;
 pub mod file_engine;
 pub mod multicast_fec;
 pub mod relay_tree;
+pub mod secure_transport;
 
 #[cfg(test)]
 mod tests {
@@ -9,9 +10,9 @@ mod tests {
     use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
     use classgrid_proto::control::{
-        BroadcastTransportMode, MulticastProbeReport, StudentCapabilities,
+        BroadcastTransportMode, ControlMessage, MulticastProbeReport, StudentCapabilities,
     };
-    use classgrid_proto::media::FrameKind;
+    use classgrid_proto::media::{BroadcastShardPacket, FrameKind};
 
     use crate::file_engine::{
         finalize_submission_file, sha256_bytes, sha256_hex, write_verified_chunk,
@@ -22,6 +23,10 @@ mod tests {
     };
     use crate::relay_tree::{
         build_relay_tree, evaluate_lan_probe, rebalance_after_node_loss, RelayPeer,
+    };
+    use crate::secure_transport::{
+        accept_noise_server, connect_noise_client, derive_classroom_psk, derive_media_session_key,
+        MediaShardCipher,
     };
 
     #[test]
@@ -203,5 +208,80 @@ mod tests {
         assert!(final_path.exists());
         assert_eq!(tokio::fs::read(&final_path).await.unwrap(), full);
         let _ = tokio::fs::remove_dir_all(&tmp_root).await;
+    }
+
+    #[tokio::test]
+    async fn noise_xxpsk3_encrypts_large_multichunk_messages_and_rejects_wrong_psk() {
+        let psk = derive_classroom_psk("Lab01-SecretKey-2026");
+        let wrong_psk = derive_classroom_psk("Wrong-Classroom-Key");
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        // 1. Valid PSK handshake + 140 KB multi-chunk encrypted ControlMessage
+        let server_task = tokio::spawn(async move {
+            let (sock, _) = listener.accept().await.unwrap();
+            let (mut reader, mut writer) = accept_noise_server(sock, &psk).await.unwrap();
+            let msg: ControlMessage = reader.recv().await.unwrap();
+            writer.send(&msg).await.unwrap();
+
+            // 2. Second connection with wrong PSK must fail handshake
+            let (sock2, _) = listener.accept().await.unwrap();
+            assert!(accept_noise_server(sock2, &psk).await.is_err());
+        });
+
+        let client_sock = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let (mut c_reader, mut c_writer) = connect_noise_client(client_sock, &psk).await.unwrap();
+
+        let big_thumb = ControlMessage::ThumbnailFrame {
+            machine_id: "PC-01".into(),
+            frame_seq: 9,
+            width: 320,
+            height: 180,
+            xxhash64: 0x1234,
+            payload: vec![0x77; 140_000], // forces 3 encrypted Noise chunks
+        };
+        c_writer.send(&big_thumb).await.unwrap();
+        let echoed: ControlMessage = c_reader.recv().await.unwrap();
+        assert_eq!(echoed, big_thumb);
+
+        // Wrong PSK connection fails handshake cleanly
+        let bad_sock = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let _ = connect_noise_client(bad_sock, &wrong_psk).await;
+
+        server_task.await.unwrap();
+    }
+
+    #[test]
+    fn media_shard_aead_protects_payload_and_authenticates_header_aad() {
+        let key = derive_media_session_key("Lab01-SecretKey-2026", 1);
+        let cipher = MediaShardCipher::new(&key);
+        let pkt = BroadcastShardPacket {
+            stream_id: 1,
+            frame_id: 55,
+            frame_kind: FrameKind::IdrKeyframe,
+            shard_index: 2,
+            data_shards: 10,
+            parity_shards: 4,
+            original_frame_len: 12_000,
+            capture_ts_us: 999,
+            payload: vec![0xAB; 1300],
+        };
+
+        let mut sealed = cipher.seal_packet(&pkt).unwrap();
+        assert!(sealed.len() <= 1350, "encrypted UDP shard must fit Ethernet MTU");
+
+        let opened = cipher.open_packet(&sealed).unwrap();
+        assert_eq!(opened, pkt);
+
+        // Tampering with header byte (AAD) must fail Poly1305 authentication
+        sealed[4] ^= 0x01;
+        assert!(cipher.open_packet(&sealed).is_err());
+
+        // Restore header, tamper with ciphertext byte -> must also fail
+        sealed[4] ^= 0x01;
+        let last = sealed.len() - 1;
+        sealed[last] ^= 0x80;
+        assert!(cipher.open_packet(&sealed).is_err());
     }
 }

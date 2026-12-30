@@ -6,9 +6,10 @@ use std::time::Duration;
 use classgrid_license::{decode_key_bytes, now_unix_secs, verify_seat_lease_student_side};
 use classgrid_media::staggered_thumbnail_offset_ms;
 use classgrid_net::multicast_fec::FecFrameReassembler;
+use classgrid_net::secure_transport::{
+    connect_noise_client, derive_classroom_psk, derive_media_session_key, MediaShardCipher,
+};
 use classgrid_proto::control::{ControlMessage, StudentCapabilities};
-use classgrid_proto::media::BroadcastShardPacket;
-use classgrid_proto::{read_frame, write_frame};
 use ed25519_dalek::VerifyingKey;
 use rand::Rng;
 use tokio::net::{TcpStream, UdpSocket};
@@ -22,6 +23,7 @@ struct SimMetrics {
     shards_received: AtomicU64,
     shards_simulated_dropped: AtomicU64,
     shards_relayed: AtomicU64,
+    shards_aead_verified: AtomicU64,
     frames_decoded_ok: AtomicU64,
     frames_fec_recovered: AtomicU64,
     frames_black_dropped: AtomicU64,
@@ -42,14 +44,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let duration_secs: u64 = flag_value(&args, "--duration-secs")
         .and_then(|s| s.parse().ok())
         .unwrap_or(10);
+    let classroom_pass = flag_value(&args, "--classroom-key").unwrap_or("ClassGrid-Default-Room");
     let pubkey_path = flag_value(&args, "--pubkey").expect("missing --pubkey <vendor.pub>");
 
     let pub_raw = std::fs::read_to_string(pubkey_path)?;
     let pub_bytes = decode_key_bytes(&pub_raw)?;
     let vendor_vk = Arc::new(VerifyingKey::from_bytes(&pub_bytes)?);
+    let classroom_psk = Arc::new(derive_classroom_psk(classroom_pass));
+    let media_cipher = Arc::new(MediaShardCipher::new(&derive_media_session_key(
+        classroom_pass,
+        1,
+    )));
 
     println!(
-        "Launching ClassGrid Load Simulator: clients={count}, teacher={teacher_addr}, simulated_udp_drop={:.1}%, duration={duration_secs}s",
+        "Launching ClassGrid Encrypted Load Simulator: clients={count}, teacher={teacher_addr}, crypto=Noise_XXpsk3+ChaCha20Poly1305, simulated_udp_drop={:.1}%, duration={duration_secs}s",
         drop_rate * 100.0
     );
 
@@ -60,11 +68,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     for idx in 1..=count {
         let metrics_c = metrics.clone();
         let vk_c = vendor_vk.clone();
+        let psk_c = classroom_psk.clone();
+        let cipher_c = media_cipher.clone();
         let handle = tokio::spawn(async move {
-            let _ = run_virtual_student(idx, teacher_addr, vk_c, drop_rate, stop_at, metrics_c).await;
+            let _ = run_virtual_student(
+                idx,
+                teacher_addr,
+                vk_c,
+                psk_c,
+                cipher_c,
+                drop_rate,
+                stop_at,
+                metrics_c,
+            )
+            .await;
         });
         handles.push(handle);
-        // Slight stagger on initial TCP connect (2ms) so 80 connections mimic real lab boot
         tokio::time::sleep(Duration::from_millis(2)).await;
     }
 
@@ -77,20 +96,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let fec = metrics.frames_fec_recovered.load(Ordering::Relaxed);
     let black = metrics.frames_black_dropped.load(Ordering::Relaxed);
 
-    println!("\n================ CLASSGRID {count}-CLIENT STRESS TEST REPORT ================");
-    println!("  Seats Connected & Accepted : {}", metrics.connected_ok.load(Ordering::Relaxed));
-    println!("  Dual-Side Ed25519 Verified : {}", metrics.license_verified_ok.load(Ordering::Relaxed));
-    println!("  Rejected (Over Seat Limit) : {}", metrics.rejected_seats.load(Ordering::Relaxed));
-    println!("  Staggered Thumbnails Sent  : {}", metrics.thumbnails_sent.load(Ordering::Relaxed));
-    println!("  UDP Shards Received        : {}", metrics.shards_received.load(Ordering::Relaxed));
-    println!("  UDP Shards Relayed (Tree)  : {}", metrics.shards_relayed.load(Ordering::Relaxed));
-    println!("  Simulated Dropped Shards   : {}", metrics.shards_simulated_dropped.load(Ordering::Relaxed));
-    println!("  Broadcast Frames Decoded OK: {ok}");
-    println!("  Frames Recovered via FEC   : {fec}");
-    println!("  Unrecoverable Black Frames : {black}");
+    println!("\n========== CLASSGRID {count}-CLIENT ENCRYPTED STRESS TEST REPORT ==========");
+    println!("  Seats Connected (Noise_XXpsk3): {}", metrics.connected_ok.load(Ordering::Relaxed));
+    println!("  Dual-Side Ed25519 Verified    : {}", metrics.license_verified_ok.load(Ordering::Relaxed));
+    println!("  Rejected (Over Seat Limit)    : {}", metrics.rejected_seats.load(Ordering::Relaxed));
+    println!("  Encrypted Thumbnails Sent     : {}", metrics.thumbnails_sent.load(Ordering::Relaxed));
+    println!("  UDP Shards Received           : {}", metrics.shards_received.load(Ordering::Relaxed));
+    println!("  UDP Shards AEAD Authenticated : {}", metrics.shards_aead_verified.load(Ordering::Relaxed));
+    println!("  UDP Shards Relayed (Zero-Dec) : {}", metrics.shards_relayed.load(Ordering::Relaxed));
+    println!("  Simulated Dropped Shards      : {}", metrics.shards_simulated_dropped.load(Ordering::Relaxed));
+    println!("  Broadcast Frames Decoded OK   : {ok}");
+    println!("  Frames Recovered via FEC      : {fec}");
+    println!("  Unrecoverable Black Frames    : {black}");
     if rss_mb > 0.0 {
         println!(
-            "  Simulator Total RSS RAM    : {:.2} MB ({:.2} MB avg per virtual client)",
+            "  Simulator Total RSS RAM       : {:.2} MB ({:.2} MB avg per virtual client)",
             rss_mb,
             rss_mb / (count as f64)
         );
@@ -100,10 +120,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_virtual_student(
     idx: usize,
     teacher_addr: SocketAddr,
     vendor_vk: Arc<VerifyingKey>,
+    classroom_psk: Arc<[u8; 32]>,
+    media_cipher: Arc<MediaShardCipher>,
     drop_rate: f64,
     stop_at: tokio::time::Instant,
     metrics: Arc<SimMetrics>,
@@ -112,7 +135,9 @@ async fn run_virtual_student(
     let media_sock = UdpSocket::bind("127.0.0.1:0").await?;
     let media_port = media_sock.local_addr()?.port();
 
-    let mut tcp = TcpStream::connect(teacher_addr).await?;
+    let tcp = TcpStream::connect(teacher_addr).await?;
+    let (mut tcp_reader, mut tcp_writer) = connect_noise_client(tcp, &classroom_psk).await?;
+
     let reg = ControlMessage::Register {
         machine_id: machine_id.clone(),
         capabilities: StudentCapabilities {
@@ -126,9 +151,9 @@ async fn run_virtual_student(
             udp_media_port: media_port,
         },
     };
-    write_frame(&mut tcp, &reg).await?;
+    tcp_writer.send(&reg).await?;
 
-    let ack: ControlMessage = read_frame(&mut tcp).await?;
+    let ack: ControlMessage = tcp_reader.recv().await?;
     match ack {
         ControlMessage::RegisterAck {
             accepted: true,
@@ -153,13 +178,21 @@ async fn run_virtual_student(
         }
     }
 
-    let (mut tcp_reader, mut tcp_writer) = tcp.into_split();
+    // Dedicated cancel-safe control reader task (prevents UDP select branch from cancelling mid-frame)
+    let (ctrl_tx, mut ctrl_rx) = tokio::sync::mpsc::channel::<ControlMessage>(64);
+    let reader_task = tokio::spawn(async move {
+        while let Ok(msg) = tcp_reader.recv::<ControlMessage>().await {
+            if ctrl_tx.send(msg).await.is_err() {
+                break;
+            }
+        }
+    });
+
     let mut relay_children: Vec<SocketAddr> = Vec::new();
     let mut reassembler = FecFrameReassembler::new(16);
     let mut udp_buf = vec![0u8; 2048];
-    let sample_thumb = vec![0x57u8; 5_500]; // ~5.5 KB realistic 320x180 WebP thumbnail
+    let sample_thumb = vec![0x57u8; 5_500];
 
-    // Staggered Jitter phase so 80 clients never burst thumbnails at the same millisecond
     let phase_ms = staggered_thumbnail_offset_ms(&machine_id, 2000);
     let mut thumb_tick = tokio::time::interval_at(
         tokio::time::Instant::now() + Duration::from_millis(phase_ms),
@@ -170,7 +203,6 @@ async fn run_virtual_student(
     loop {
         tokio::select! {
             _ = tokio::time::sleep_until(stop_at) => {
-                // Flush any genuinely incomplete stale frames (> 400ms old) before exiting
                 let stale = reassembler.expire_stale(Duration::from_millis(400));
                 if stale > 0 {
                     metrics.frames_black_dropped.fetch_add(stale as u64, Ordering::Relaxed);
@@ -187,38 +219,38 @@ async fn run_virtual_student(
                     xxhash64: thumb_seq as u64,
                     payload: sample_thumb.clone(),
                 };
-                if write_frame(&mut tcp_writer, &msg).await.is_ok() {
+                if tcp_writer.send(&msg).await.is_ok() {
                     metrics.thumbnails_sent.fetch_add(1, Ordering::Relaxed);
                 }
             }
-            ctrl = read_frame::<_, ControlMessage>(&mut tcp_reader) => {
+            ctrl = ctrl_rx.recv() => {
                 match ctrl {
-                    Ok(ControlMessage::AssignRelayTree(assign)) => {
+                    Some(ControlMessage::AssignRelayTree(assign)) => {
                         relay_children = assign.children_addrs;
                     }
-                    Ok(_) => {}
-                    Err(_) => break,
+                    Some(_) => {}
+                    None => break,
                 }
             }
             udp = media_sock.recv_from(&mut udp_buf) => {
                 if let Ok((n, _)) = udp {
                     metrics.shards_received.fetch_add(1, Ordering::Relaxed);
 
-                    // Forward raw shard immediately to downstream Relay Tree children
+                    // Relay encrypted UDP bytes directly to downstream tree children (zero decryption cost!)
                     for child in &relay_children {
                         if media_sock.send_to(&udp_buf[..n], child).await.is_ok() {
                             metrics.shards_relayed.fetch_add(1, Ordering::Relaxed);
                         }
                     }
 
-                    // Inject simulated classroom LAN packet loss on local decode path
                     let should_drop = drop_rate > 0.0 && rand::thread_rng().gen_bool(drop_rate.clamp(0.0, 1.0));
                     if should_drop {
                         metrics.shards_simulated_dropped.fetch_add(1, Ordering::Relaxed);
                         continue;
                     }
 
-                    if let Ok(pkt) = BroadcastShardPacket::from_bytes(&udp_buf[..n]) {
+                    if let Ok(pkt) = media_cipher.open_packet(&udp_buf[..n]) {
+                        metrics.shards_aead_verified.fetch_add(1, Ordering::Relaxed);
                         let prev_dropped = reassembler.total_frames_dropped;
                         if let Ok(Some(frame)) = reassembler.push_shard(pkt) {
                             metrics.frames_decoded_ok.fetch_add(1, Ordering::Relaxed);
@@ -238,6 +270,7 @@ async fn run_virtual_student(
         }
     }
 
+    reader_task.abort();
     Ok(())
 }
 
