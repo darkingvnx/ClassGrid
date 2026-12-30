@@ -1,3 +1,4 @@
+pub mod anti_tamper;
 pub mod app_blocker;
 pub mod dns_filter;
 pub mod exam_controls;
@@ -5,6 +6,7 @@ pub mod ipc_ring;
 pub mod launcher;
 pub mod policy_eval;
 pub mod power_wol;
+pub mod rollback;
 pub mod self_protect;
 pub mod service_scm;
 pub mod wfp_rules;
@@ -253,5 +255,58 @@ mod tests {
             validate_launch_target("notepad.exe && calc.exe", false),
             Err(LaunchError::ForbiddenCharacters)
         );
+    }
+
+    #[test]
+    fn rollback_journal_reconciles_dirty_state_and_dead_man_switch_trips() {
+        use crate::rollback::{reconcile_dirty_journal, DeadManSwitch, RollbackJournal};
+        use std::time::{Duration, Instant};
+
+        let tmp = std::env::temp_dir().join(format!("classgrid_rb_{}.json", std::process::id()));
+        let dirty = RollbackJournal {
+            dirty: true,
+            original_dns_servers: vec!["192.168.1.1".into()],
+            usbstor_blocked: true,
+            lock_desktop_active: true,
+            wfp_internet_blocked: true,
+            audio_muted: false,
+        };
+        dirty.save_atomic(&tmp).unwrap();
+
+        let rep = reconcile_dirty_journal(&tmp).unwrap();
+        assert!(rep.had_dirty_journal);
+        assert!(rep.restored_usbstor);
+        assert_eq!(rep.restored_dns_count, 1);
+        assert!(rep.unlocked_desktop);
+        assert!(rep.cleared_wfp);
+
+        // Second boot sees clean journal (idempotent)
+        let rep2 = reconcile_dirty_journal(&tmp).unwrap();
+        assert!(!rep2.had_dirty_journal);
+        let _ = std::fs::remove_file(&tmp);
+
+        // Dead-Man's Switch trips after 45s without Teacher heartbeat
+        let t0 = Instant::now();
+        let mut dms = DeadManSwitch::new(Duration::from_secs(45), t0);
+        assert!(!dms.poll_trip(t0 + Duration::from_secs(30)));
+        dms.record_heartbeat(t0 + Duration::from_secs(30));
+        assert!(!dms.poll_trip(t0 + Duration::from_secs(60)));
+        assert!(dms.poll_trip(t0 + Duration::from_secs(76)));
+        assert!(dms.is_tripped());
+    }
+
+    #[test]
+    fn strict_exam_anti_tamper_blocks_renamed_powershell() {
+        use crate::anti_tamper::build_strict_exam_blacklist;
+        let policy = build_strict_exam_blacklist(vec![]);
+        let renamed_ps = ProcessFingerprint {
+            pid: 999,
+            exe_path: r"C:\Users\Student\Desktop\calc.exe".into(),
+            original_filename: Some("powershell.exe".into()),
+            signer_org: Some("Microsoft Windows".into()),
+            sha256_hex: "0000".into(),
+            is_removable_or_temp: false,
+        };
+        assert!(!evaluate_app_policy(&policy, &renamed_ps));
     }
 }

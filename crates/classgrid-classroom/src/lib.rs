@@ -2,6 +2,7 @@ pub mod attendance;
 pub mod engagement;
 pub mod groups;
 pub mod inventory;
+pub mod persistence;
 
 pub use attendance::{AttendanceEntry, AttendanceRegister};
 pub use engagement::{
@@ -10,6 +11,10 @@ pub use engagement::{
 };
 pub use groups::StudentGroupManager;
 pub use inventory::{LabDiagnosticSummary, LabInventoryStore};
+pub use persistence::{
+    default_classroom_presets, KnownMachineRecord, LabPersistentStore, PolicyPreset,
+    RotatingAuditLog,
+};
 
 #[cfg(test)]
 mod tests {
@@ -151,5 +156,40 @@ mod tests {
         assert_eq!(diag.flaky_machines[0].0, "PC-42");
         assert_eq!(diag.recommended_mode, BroadcastTransportMode::HierarchicalRelayTree);
         assert!(store.export_inventory_csv().contains("Intel Core i5-12400"));
+    }
+
+    #[test]
+    fn persistent_lab_store_saves_wol_roster_presets_and_rotates_audit_log() {
+        let tmp_dir = std::env::temp_dir().join(format!("classgrid_persist_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        let store_path = tmp_dir.join("lab_state.json");
+
+        let mut store = LabPersistentStore::new("LAB-01");
+        assert!(store.find_preset("exam_programming").is_some());
+        store.upsert_known_machine(KnownMachineRecord {
+            machine_id: "LAB01-PC01".into(),
+            computer_name: "PC-01".into(),
+            mac_address: [0x02, 0x00, 0x43, 0x47, 0x01, 0x01],
+            last_ip: "192.168.1.101".into(),
+            last_seen_unix: 1_767_052_800,
+        });
+        store.save_atomic(&store_path).unwrap();
+
+        let reloaded = LabPersistentStore::load_or_default(&store_path, "LAB-01").unwrap();
+        assert_eq!(reloaded.known_machines.len(), 1);
+        assert_eq!(reloaded.presets.len(), 3);
+
+        // Rotating audit log strictly bounds file growth
+        let log_path = tmp_dir.join("audit.log");
+        let log = RotatingAuditLog::new(log_path.clone(), 2048); // half_cap = 1024 bytes
+        for i in 0..40 {
+            log.append_line(1_767_052_800 + i, "POLICY", "Blocked renamed chrome.exe via ETW")
+                .unwrap();
+        }
+        let backup_path = tmp_dir.join("audit.log.1");
+        assert!(backup_path.exists(), "audit log must rotate to .1 backup");
+        assert!(std::fs::metadata(&log_path).unwrap().len() <= 2048);
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
     }
 }

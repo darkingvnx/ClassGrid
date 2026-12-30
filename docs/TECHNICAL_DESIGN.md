@@ -567,3 +567,12 @@ Các tính năng thương mại bổ sung đã được thiết kế và tích h
   - `F13` **Multi-Room `ClassroomID` & Jittered Exponential Backoff (`reconnect.rs`):** Cách ly nhiều phòng Lab trên cùng LAN + tự kết nối lại mượt khi đổi laptop giáo viên.
   - `F14` **Ed25519-Signed Offline LAN Auto-Updater (`updater.rs`):** Xác thực chữ ký nhà sản xuất Ed25519 + SHA-256 trước khi tự nâng cấp qua P2P K=4.
   - `F15` **LAN Diagnostic & Hardware Inventory (`inventory.rs`):** Phát hiện ổ cứng `< 5 GB`, dây mạng rớt gói `> 2%`, gợi ý chế độ Broadcast và xuất CSV kiểm kê.
+
+### Gia cố Lõi Vận hành Thực chiến (`C1` – `C7`)
+- **`C1` Crash-Safe Rollback & Full Dead-Man's Switch (`rollback.rs`):** Ghi Atomic Journal trước khi thay đổi DNS/USBSTOR/Lock/WFP; tự động khôi phục sạch khi khởi động lại sau cúp điện hoặc mất heartbeat máy Giáo viên quá 45s.
+- **`C2` Multi-NIC Physical Selector (`nic_selector.rs`):** Tự lọc bỏ card ảo (`VMware`, `VirtualBox`, `vEthernet`, `Docker`, `Radmin`, `ZeroTier`, `Tailscale`), ưu tiên card Ethernet vật lý `Up`, tính Directed Broadcast và ép `IP_MULTICAST_IF`.
+- **`C3` Adaptive Bitrate Controller (`abr.rs`):** Tự hạ bậc bitrate/FPS (`5.0M → 3.2M → 1.8M → 1.0M`) khi `loss > 3%` và chỉ nâng lại sau 5 chu kỳ liên tiếp sạch (`< 0.5%`, chống dao động).
+- **`C4` Persistent Lab Store & 10MB Rotating Audit Log (`persistence.rs`):** Lưu atomic danh sách MAC WoL, sơ đồ phòng, 3 bộ Preset môn học tiếng Việt (*Dạy học*, *Thi Lập trình*, *Thi LMS/VP*) tại phân vùng không đóng băng + log xoay vòng giới hạn cứng `<= 10 MB`.
+- **`C5` Strict Exam Anti-Tamper & Single-Instance Mutex (`anti_tamper.rs`):** Khóa `cmd`, `powershell`, `regedit`, `taskmgr`, `netsh`, `control` bằng PE `OriginalFilename` + `CreateMutexW` chống chạy trùng tiến trình.
+- **`C6` Aspect-Ratio Letterbox Viewport (`letterbox.rs`):** Bảo toàn tỷ lệ khung hình khi chiếu `16:10`/`16:9` xuống màn hình `4:3` cũ và ánh xạ chính xác tọa độ click Remote Control bỏ qua viền đen.
+- **`C7` Reusable `TeacherController` Core API (`apps/teacher-console/src/lib.rs`):** Kiến trúc `TeacherCommand` / `TeacherEvent` (JSON-serializable) khớp 1-1 với `IClassroomAdapter` để cắm trực tiếp Tauri v2 UI mà không viết lại bất kỳ logic mạng/bản quyền nào.

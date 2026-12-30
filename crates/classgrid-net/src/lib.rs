@@ -3,6 +3,7 @@ pub mod exhibit_relay;
 pub mod file_engine;
 pub mod file_p2p;
 pub mod multicast_fec;
+pub mod nic_selector;
 pub mod reconnect;
 pub mod relay_tree;
 pub mod secure_transport;
@@ -559,5 +560,45 @@ mod tests {
         assert!(d2 > d1, "exponential backoff must increase delay");
         b1.reset();
         assert_eq!(b1.next_delay(), d1);
+    }
+
+    #[test]
+    fn multi_nic_selector_skips_vmware_and_picks_physical_ethernet() {
+        use crate::nic_selector::{
+            directed_broadcast_ipv4, select_best_lan_adapter, NetworkAdapterInfo,
+        };
+        let adapters = vec![
+            NetworkAdapterInfo {
+                name: "VMware Network Adapter VMnet8".into(),
+                description: "VMware Virtual Ethernet".into(),
+                ipv4: Ipv4Addr::new(192, 168, 232, 1),
+                subnet_mask: Ipv4Addr::new(255, 255, 255, 0),
+                is_up: true,
+                is_ethernet: true,
+            },
+            NetworkAdapterInfo {
+                name: "Wi-Fi".into(),
+                description: "Intel Wi-Fi 6E AX211".into(),
+                ipv4: Ipv4Addr::new(192, 168, 10, 44),
+                subnet_mask: Ipv4Addr::new(255, 255, 255, 0),
+                is_up: true,
+                is_ethernet: false,
+            },
+            NetworkAdapterInfo {
+                name: "Ethernet".into(),
+                description: "Realtek PCIe GbE Family Controller".into(),
+                ipv4: Ipv4Addr::new(192, 168, 1, 10),
+                subnet_mask: Ipv4Addr::new(255, 255, 255, 0),
+                is_up: true,
+                is_ethernet: true,
+            },
+        ];
+
+        let best = select_best_lan_adapter(&adapters).expect("must find physical LAN adapter");
+        assert_eq!(best.name, "Ethernet");
+        assert_eq!(
+            directed_broadcast_ipv4(best.ipv4, best.subnet_mask),
+            Ipv4Addr::new(192, 168, 1, 255)
+        );
     }
 }

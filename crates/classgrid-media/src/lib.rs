@@ -1,8 +1,10 @@
+pub mod abr;
 pub mod annotation;
 pub mod audio;
 pub mod d3d11_viewer_win;
 pub mod dxgi_win;
 pub mod h264_nal;
+pub mod letterbox;
 pub mod mf_codec_win;
 pub mod nv12;
 pub mod recorder;
@@ -13,6 +15,7 @@ use std::time::{Duration, Instant};
 use classgrid_proto::media::FrameKind;
 use xxhash_rust::xxh3::xxh3_64;
 
+pub use abr::{AbrQualityTier, AdaptiveBitrateController, EncoderBitrateProfile};
 pub use annotation::{AnnotationCanvasState, Stroke};
 pub use audio::{mix_pcm_f32_stereo, AudioJitterBuffer};
 #[cfg(windows)]
@@ -20,6 +23,7 @@ pub use d3d11_viewer_win::viewer_win::D3D11BroadcastViewer;
 #[cfg(windows)]
 pub use dxgi_win::dxgi_win::{switch_thread_to_active_input_desktop, CaptureOutcome, DxgiDuplicator};
 pub use h264_nal::{parse_annex_b_nals, NalUnit, NalUnitType, SpsPpsStreamSanitizer};
+pub use letterbox::{compute_letterbox_viewport, map_viewport_click_to_source_norm, LetterboxViewport};
 #[cfg(windows)]
 pub use mf_codec_win::mf_win::{H264EncoderConfig, MfH264Decoder, MfH264Encoder, MfRuntimeGuard};
 pub use nv12::{bgra_to_nv12, nv12_to_bgra};
@@ -351,5 +355,40 @@ mod tests {
         assert_eq!(raw_h264, [&idr[..], &pfr[..]].concat());
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn abr_steps_down_on_congestion_and_recovers_after_healthy_streak() {
+        let mut abr = AdaptiveBitrateController::new(AbrQualityTier::UltraSharp);
+        assert_eq!(abr.current_profile().target_bitrate_bps, 5_000_000);
+
+        // Congestion (>3% loss) steps down immediately to Balanced (3.2 Mbps)
+        let down = abr.evaluate_window(4.5, 2).expect("must step down");
+        assert_eq!(down.tier, AbrQualityTier::Balanced);
+        assert_eq!(down.target_bitrate_bps, 3_200_000);
+
+        // 4 healthy windows not enough yet (hysteresis prevents oscillation)
+        for _ in 0..4 {
+            assert!(abr.evaluate_window(0.1, 0).is_none());
+        }
+        // 5th consecutive healthy window upgrades back to UltraSharp
+        let up = abr.evaluate_window(0.0, 0).expect("must step back up");
+        assert_eq!(up.tier, AbrQualityTier::UltraSharp);
+    }
+
+    #[test]
+    fn letterbox_preserves_16_9_on_4_3_monitor_and_maps_clicks() {
+        // 1920x1080 Teacher -> 1280x1024 legacy 4:3 lab monitor
+        let vp = compute_letterbox_viewport(1920, 1080, 1280, 1024);
+        assert_eq!(vp.x, 0);
+        assert_eq!(vp.width, 1280);
+        assert_eq!(vp.height, 720);
+        assert_eq!(vp.y, 152); // (1024 - 720) / 2 top & bottom black bars
+
+        // Click inside top black letterbox bar -> ignored (None)
+        assert!(map_viewport_click_to_source_norm(640.0, 50.0, vp).is_none());
+        // Click at exact center of viewport -> (0.5, 0.5)
+        let (xn, yn) = map_viewport_click_to_source_norm(640.0, 152.0 + 360.0, vp).unwrap();
+        assert!((xn - 0.5).abs() < 0.001 && (yn - 0.5).abs() < 0.001);
     }
 }

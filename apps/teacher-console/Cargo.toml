@@ -3,12 +3,23 @@ name = "classgrid-teacher"
 version.workspace = true
 edition.workspace = true
 
+[lib]
+name = "classgrid_teacher"
+path = "src/lib.rs"
+
+[[bin]]
+name = "classgrid-teacher"
+path = "src/main.rs"
+
 [dependencies]
 classgrid-proto.workspace = true
 classgrid-net.workspace = true
 classgrid-license.workspace = true
 classgrid-classroom.workspace = true
+classgrid-media.workspace = true
+classgrid-sys.workspace = true
 ed25519-dalek.workspace = true
+serde.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
