@@ -135,6 +135,17 @@ mod win_msi {
             MSI_ERROR_INSTALL_USEREXIT
         }
     }
+
+    /// Windows Installer exported Custom Action called during authorized uninstall
+    /// (`REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE`) to guarantee clean OS restoration:
+    /// re-enables USBSTOR and reconciles any dirty C1 Rollback Journal before file removal.
+    #[no_mangle]
+    pub extern "system" fn CleanupDisruptivePoliciesOnUninstall(_h_install: u32) -> u32 {
+        let _ = classgrid_sys::exam_controls::win_exam::set_usb_storage_blocked(false);
+        let journal = std::path::Path::new(r"C:\ProgramData\ClassGrid\rollback_journal.json");
+        let _ = classgrid_sys::rollback::reconcile_dirty_journal(journal);
+        MSI_ERROR_SUCCESS
+    }
 }
 
 #[cfg(test)]

@@ -2,9 +2,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use classgrid_license::decode_key_bytes;
 use classgrid_teacher::{TeacherCommand, TeacherConfig, TeacherController, TeacherEvent};
-use ed25519_dalek::VerifyingKey;
 use tracing::{info, warn};
 
 /// Thin CLI runner wrapping `classgrid_teacher::TeacherController` (C7).
@@ -23,10 +21,36 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let bind_addr: SocketAddr = flag_value(&args, "--bind")
         .unwrap_or("127.0.0.1:49200")
         .parse()?;
-    let license_path = flag_value(&args, "--license").expect("missing --license <path.cglic>");
-    let pubkey_path = flag_value(&args, "--pubkey").expect("missing --pubkey <vendor.pub>");
-    let classroom_pass = flag_value(&args, "--classroom-key").unwrap_or("ClassGrid-Default-Room");
-    let classroom_id = flag_value(&args, "--classroom-id").unwrap_or("LAB-01");
+    let secret_path = flag_value(&args, "--secret-store")
+        .map(PathBuf::from)
+        .unwrap_or_else(classgrid_sys::dpapi_store::default_secret_store_path);
+    let dpapi_cfg = classgrid_sys::dpapi_store::load_secret_config(&secret_path)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+
+    let license_token = if let Some(lp) = flag_value(&args, "--license") {
+        std::fs::read_to_string(lp)?.trim().to_string()
+    } else if let Some(tok) = dpapi_cfg.license_token {
+        tok
+    } else {
+        return Err("missing --license <path.cglic> or DPAPI stored license".into());
+    };
+
+    let vendor_public_key = classgrid_license::resolve_vendor_verifying_key(
+        flag_value(&args, "--pubkey").map(std::path::Path::new),
+    )?;
+    let classroom_pass = if !dpapi_cfg.classroom_passphrase.is_empty() {
+        dpapi_cfg.classroom_passphrase
+    } else {
+        flag_value(&args, "--classroom-key")
+            .unwrap_or("ClassGrid-Default-Room")
+            .to_string()
+    };
+    classgrid_sys::dpapi_store::validate_commercial_passphrase(&classroom_pass)?;
+    let classroom_id = flag_value(&args, "--classroom-id")
+        .map(String::from)
+        .unwrap_or(dpapi_cfg.classroom_id);
     let submissions_dir = PathBuf::from(
         flag_value(&args, "--submissions-dir").unwrap_or("./ClassGrid_Submissions"),
     );
@@ -39,15 +63,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .and_then(|s| s.parse().ok())
         .unwrap_or(10);
 
-    let pub_raw = std::fs::read_to_string(pubkey_path)?;
-    let pub_bytes = decode_key_bytes(&pub_raw)?;
-    let vendor_public_key = VerifyingKey::from_bytes(&pub_bytes)?;
-    let license_token = std::fs::read_to_string(license_path)?.trim().to_string();
-
     let controller = TeacherController::start(TeacherConfig {
         bind_addr,
-        classroom_id: classroom_id.to_string(),
-        classroom_passphrase: classroom_pass.to_string(),
+        classroom_id,
+        classroom_passphrase: classroom_pass,
         license_token,
         vendor_public_key,
         submissions_dir,

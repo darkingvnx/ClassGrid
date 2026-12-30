@@ -1,0 +1,36 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "ClassGrid Teacher Console",
+  "version": "1.0.0",
+  "identifier": "vn.classgrid.teacher",
+  "build": {
+    "beforeDevCommand": "npm --prefix ../ui run dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm --prefix ../ui run build",
+    "frontendDist": "../ui/dist"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "ClassGrid Teacher Console",
+        "width": 1366,
+        "height": 768,
+        "minWidth": 1180,
+        "minHeight": 680,
+        "resizable": true,
+        "decorations": false,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["msi", "nsis"],
+    "publisher": "ClassGrid Systems",
+    "shortDescription": "Commercial LAN Classroom Management Console (1-to-80+ PCs)"
+  }
+}

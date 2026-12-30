@@ -1,18 +1,21 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <!--
-    ClassGrid Student Agent MSI Installer (WiX v4)
+    ClassGrid Student Agent Commercial MSI Installer (WiX v4)
     - Installs ClassGrid.Service.exe (Session 0 SYSTEM) & ClassGrid.SessionHost.exe
+    - Writes Uninstall Argon2id Hash, Teacher IP, and ClassroomID into HKLM\SOFTWARE\ClassGrid\Security
+    - Opens Windows Firewall LAN rules (Domain/Private) for ClassGrid.Service.exe on install & removes on uninstall
     - Disables Repair/Modify in Control Panel (ARPNOMODIFY / ARPNOREPAIR)
-    - Enforces Uninstall Password via native Custom Action in BOTH UI and silent (/qn) modes
+    - Enforces Uninstall Password via native Rust Custom Action in BOTH UI and silent (/qn) GPO modes
+    - Runs CleanupDisruptivePoliciesOnUninstall to guarantee clean USB/DNS/WFP restoration on removal
     - GPO silent deployment example:
-        msiexec /i ClassGridStudent.msi TEACHER_IP="192.168.1.10" UNINSTALL_HASH="<argon2id>" /qn
+        msiexec /i ClassGridStudent.msi TEACHER_IP="192.168.1.10:49200" CLASSROOM_ID="LAB-01" UNINSTALL_HASH="<argon2id>" /qn
     - GPO authorized uninstall example:
         msiexec /x ClassGridStudent.msi UNINSTALL_PWD="LabAdmin#2026!" /qn
   -->
   <Package
       Name="ClassGrid Student Agent"
       Manufacturer="ClassGrid Systems"
-      Version="0.1.0.0"
+      Version="1.0.0.0"
       UpgradeCode="E47B9C12-9F53-4E2A-9B8A-11D2C3F4A501"
       Scope="perMachine">
 
@@ -23,6 +26,8 @@
     <Property Id="ARPNOMODIFY" Value="1" />
     <Property Id="ARPNOREPAIR" Value="1" />
     <Property Id="TEACHER_IP" Value="auto" />
+    <Property Id="CLASSROOM_ID" Value="LAB-01" />
+    <Property Id="UNINSTALL_HASH" Hidden="yes" />
     <Property Id="UNINSTALL_PWD" Hidden="yes" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
@@ -31,15 +36,23 @@
           <File Id="ServiceExe" Source="$(var.BinDir)\classgrid-service.exe" Name="ClassGrid.Service.exe" KeyPath="yes" />
           <File Id="SessionHostExe" Source="$(var.BinDir)\classgrid-session.exe" Name="ClassGrid.SessionHost.exe" />
 
-          <!-- Install Session 0 Service under NT AUTHORITY\SYSTEM -->
+          <!-- Persist commercial deployment parameters & Argon2id uninstall hash under HKLM -->
+          <RegistryKey Root="HKLM" Key="SOFTWARE\ClassGrid\Security">
+            <RegistryValue Name="UninstallHash" Type="string" Value="[UNINSTALL_HASH]" />
+            <RegistryValue Name="TeacherIp" Type="string" Value="[TEACHER_IP]" />
+            <RegistryValue Name="ClassroomId" Type="string" Value="[CLASSROOM_ID]" />
+          </RegistryKey>
+
+          <!-- Install Session 0 Service under NT AUTHORITY\SYSTEM with SCM --service mode -->
           <ServiceInstall
               Id="ClassGridServiceInstall"
               Name="ClassGridService"
               DisplayName="ClassGrid Classroom Agent Service"
-              Description="Ultra-lightweight LAN classroom management service."
+              Description="Ultra-lightweight commercial LAN classroom management service."
               Type="ownProcess"
               Start="auto"
               Account="LocalSystem"
+              Arguments="--service"
               ErrorControl="normal" />
 
           <ServiceControl
@@ -55,8 +68,8 @@
 
     <!--
       Native Rust Custom Action DLL (built from installer/custom-actions)
-      Verifies UNINSTALL_PWD against stored Argon2id hash in HKLM\SOFTWARE\ClassGrid\Security
-      and temporarily lifts ClassGridService DACL so StopServices succeeds only when authorized.
+      1) VerifyUninstallPassword: verifies UNINSTALL_PWD against Argon2id hash & unlocks service DACL
+      2) CleanupDisruptivePoliciesOnUninstall: guarantees USBSTOR & Rollback Journal are clean on removal
     -->
     <Binary Id="UninstallGuardDll" SourceFile="$(var.BinDir)\classgrid_uninstall_guard.dll" />
     <CustomAction Id="VerifyUninstallPassword"
@@ -64,9 +77,36 @@
                   DllEntry="VerifyUninstallPassword"
                   Execute="immediate"
                   Return="check" />
+    <CustomAction Id="CleanupDisruptivePoliciesOnUninstall"
+                  BinaryRef="UninstallGuardDll"
+                  DllEntry="CleanupDisruptivePoliciesOnUninstall"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+
+    <!-- Windows Firewall LAN Inbound Rules (Private & Domain profiles only, never Public Wi-Fi) -->
+    <CustomAction Id="AddFirewallRule"
+                  Directory="INSTALLFOLDER"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore"
+                  ExeCommand='[System64Folder]netsh.exe advfirewall firewall add rule name="ClassGrid Student Agent LAN" dir=in action=allow program="[INSTALLFOLDER]ClassGrid.Service.exe" profile=private,domain enable=yes' />
+    <CustomAction Id="RemoveFirewallRule"
+                  Directory="INSTALLFOLDER"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore"
+                  ExeCommand='[System64Folder]netsh.exe advfirewall firewall delete rule name="ClassGrid Student Agent LAN"' />
+
     <InstallExecuteSequence>
       <Custom Action="VerifyUninstallPassword" Before="StopServices"
               Condition='REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE' />
+      <Custom Action="CleanupDisruptivePoliciesOnUninstall" After="StopServices"
+              Condition='REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE' />
+      <Custom Action="RemoveFirewallRule" Before="RemoveFiles"
+              Condition='REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE' />
+      <Custom Action="AddFirewallRule" After="InstallFiles"
+              Condition='NOT Installed' />
     </InstallExecuteSequence>
 
     <Feature Id="MainFeature" Title="ClassGrid Student Agent" Level="1">

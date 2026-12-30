@@ -1,3 +1,4 @@
+pub mod embedded_key;
 pub mod hwid;
 pub mod seat_manager;
 pub mod updater;
@@ -7,6 +8,10 @@ use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+pub use embedded_key::{
+    embedded_vendor_verifying_key, format_masked_key_for_release, mask_vendor_key_const,
+    resolve_vendor_verifying_key,
+};
 pub use hwid::{collect_local_hwid, HwidComponents};
 pub use seat_manager::{
     check_clock_rollback, now_unix_secs, verify_seat_lease_student_side, ActiveSeat, SeatManager,

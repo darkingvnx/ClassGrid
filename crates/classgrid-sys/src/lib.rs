@@ -1,6 +1,7 @@
 pub mod anti_tamper;
 pub mod app_blocker;
 pub mod dns_filter;
+pub mod dpapi_store;
 pub mod exam_controls;
 pub mod ipc_ring;
 pub mod launcher;
@@ -12,6 +13,57 @@ pub mod service_scm;
 pub mod wfp_rules;
 pub mod win_native;
 pub mod window_tracker;
+
+use serde::{Deserialize, Serialize};
+
+/// Commands sent from `ClassGrid.Service.exe` (Session 0 SYSTEM) to `ClassGrid.SessionHost.exe`
+/// (User Session) over the `SYSTEM`-only Named Pipe (`\\.\pipe\ClassGrid_IPC_<session>`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum SessionIpcCommand {
+    SetLockScreen {
+        locked: bool,
+        message: String,
+        failsafe_timeout_secs: u32,
+    },
+    SetBroadcastMode {
+        active: bool,
+        fullscreen: bool,
+    },
+    ClearClipboard,
+    InjectPointer {
+        x_norm: f32,
+        y_norm: f32,
+        button_mask: u8,
+        wheel_delta: i16,
+    },
+    InjectKey {
+        vk_code: u16,
+        scan_code: u16,
+        key_up: bool,
+    },
+    LaunchInteractive {
+        target: String,
+    },
+    ShutdownHost,
+}
+
+/// Telemetry & desktop events reported from `SessionHost` back to `ClassGrid.Service.exe`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum SessionIpcEvent {
+    ActiveWindowChanged {
+        title: String,
+        process_name: String,
+    },
+    ThumbnailCaptured {
+        width: u16,
+        height: u16,
+        jpeg_or_webp_bytes: Vec<u8>,
+    },
+    HostHeartbeat {
+        session_id: u32,
+        dxgi_ready: bool,
+    },
+}
 
 /// IPC named pipe name convention for Session 0 <-> User Session communication.
 pub fn session_ipc_pipe_name(session_id: u32) -> String {

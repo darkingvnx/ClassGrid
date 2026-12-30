@@ -1,0 +1,111 @@
+name: Build & Sign Commercial Windows Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-core:
+    name: Rust Core Tests & UI Audit (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/teacher-console/ui/package-lock.json
+      - name: Run full Rust workspace test suite
+        run: cargo test --workspace
+      - name: Typecheck & build EduClean Pro Commercial UI
+        working-directory: apps/teacher-console/ui
+        run: |
+          npm ci
+          npm run build
+
+  build-windows-release:
+    name: Build Windows x64 Agents, MSI & Teacher Console
+    needs: verify-core
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/teacher-console/ui/package-lock.json
+
+      - name: Build Student Agent & Uninstall Guard DLL (Release MSVC)
+        run: |
+          cargo build --release -p classgrid-service -p classgrid-session -p classgrid-uninstall-guard -p license-generator
+
+      - name: Install WiX Toolset v4 & Build ClassGridStudent.msi
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 4.0.5
+          New-Item -ItemType Directory -Force -Path dist-msi | Out-Null
+          wix build installer/wix/ClassGridStudent.wxs `
+            -d BinDir="target\release" `
+            -o "dist-msi\ClassGridStudent_1.0.0_x64.msi"
+
+      - name: Build Commercial EduClean Pro UI & Tauri v2 Desktop Installer
+        shell: pwsh
+        run: |
+          npm --prefix apps/teacher-console/ui ci
+          npm --prefix apps/teacher-console/ui run build
+          cargo install tauri-cli --version "^2" --locked
+          Push-Location apps/teacher-console/src-tauri
+          cargo tauri build
+          Pop-Location
+
+      - name: Authenticode EV Code Signing (Optional when CODESIGN_PFX_B64 secret is set)
+        if: ${{ secrets.CODESIGN_PFX_B64 != '' }}
+        shell: pwsh
+        env:
+          CODESIGN_PFX_B64: ${{ secrets.CODESIGN_PFX_B64 }}
+          CODESIGN_PFX_PASSWORD: ${{ secrets.CODESIGN_PFX_PASSWORD }}
+        run: |
+          $pfxPath = "$env:RUNNER_TEMP\codesign.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:CODESIGN_PFX_B64))
+          $signtool = (Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1).FullName
+          $targets = @(
+            "target\release\classgrid-service.exe",
+            "target\release\classgrid-session.exe",
+            "target\release\classgrid_uninstall_guard.dll",
+            "dist-msi\ClassGridStudent_1.0.0_x64.msi"
+          )
+          foreach ($f in $targets) {
+            & $signtool sign /fd SHA256 /f $pfxPath /p $env:CODESIGN_PFX_PASSWORD /tr http://timestamp.digicert.com /td SHA256 $f
+          }
+          Remove-Item -Force $pfxPath
+
+      - name: Generate SHA-256 Checksums
+        shell: pwsh
+        run: |
+          Get-FileHash `
+            target\release\classgrid-service.exe, `
+            target\release\classgrid-session.exe, `
+            target\release\classgrid_uninstall_guard.dll, `
+            dist-msi\ClassGridStudent_1.0.0_x64.msi `
+            -Algorithm SHA256 | Format-Table -AutoSize > dist-msi\SHA256SUMS.txt
+
+      - name: Upload Windows Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: classgrid-windows-x64-release
+          path: |
+            target/release/classgrid-service.exe
+            target/release/classgrid-session.exe
+            target/release/classgrid_uninstall_guard.dll
+            dist-msi/ClassGridStudent_1.0.0_x64.msi
+            dist-msi/SHA256SUMS.txt
+            apps/teacher-console/src-tauri/target/release/bundle/**

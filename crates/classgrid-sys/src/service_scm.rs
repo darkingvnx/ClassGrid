@@ -211,4 +211,49 @@ pub mod win_scm {
             _ => NO_ERROR.0,
         }
     }
+
+    static SERVICE_WORKER: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>> =
+        std::sync::OnceLock::new();
+
+    unsafe extern "system" fn service_main_entry(_argc: u32, _argv: *mut windows::core::PWSTR) {
+        let Ok(handle) = register_scm_handler() else {
+            return;
+        };
+        let _ = apply_service_dacl(false);
+        let _ = enable_software_sas_policy();
+        report_running(handle);
+        if let Some(worker) = SERVICE_WORKER.get() {
+            worker();
+        }
+        report_stopped(handle, 0);
+    }
+
+    /// Starts the official Windows Service Control Manager (SCM) dispatcher.
+    /// Blocks until SCM stops `ClassGridService`.
+    pub fn run_windows_service<F>(worker: F) -> Result<(), String>
+    where
+        F: Fn() + Send + Sync + 'static,
+    {
+        use windows::core::PWSTR;
+        use windows::Win32::System::Services::{
+            StartServiceCtrlDispatcherW, SERVICE_TABLE_ENTRYW,
+        };
+
+        let _ = SERVICE_WORKER.set(Box::new(worker));
+        let mut name_w: Vec<u16> = SERVICE_NAME.encode_utf16().chain(std::iter::once(0)).collect();
+        let table = [
+            SERVICE_TABLE_ENTRYW {
+                lpServiceName: PWSTR(name_w.as_mut_ptr()),
+                lpServiceProc: Some(service_main_entry),
+            },
+            SERVICE_TABLE_ENTRYW {
+                lpServiceName: PWSTR::null(),
+                lpServiceProc: None,
+            },
+        ];
+        unsafe {
+            StartServiceCtrlDispatcherW(table.as_ptr())
+                .map_err(|e| format!("StartServiceCtrlDispatcherW failed: {e}"))
+        }
+    }
 }
