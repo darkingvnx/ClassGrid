@@ -8,6 +8,7 @@ interface ThumbnailCanvasProps {
   width?: number;
   height?: number;
   isLarge?: boolean;
+  calmMode?: boolean;
   fullScreenBroadcast?: boolean;
   onPointerMoveNorm?: (x: number, y: number) => void;
   onPointerClickNorm?: (x: number, y: number) => void;
@@ -286,6 +287,7 @@ export const ThumbnailCanvas: React.FC<ThumbnailCanvasProps> = ({
   width = 320,
   height = 180,
   isLarge = false,
+  calmMode = false,
   fullScreenBroadcast = true,
   onPointerMoveNorm,
   onPointerClickNorm,
@@ -306,6 +308,13 @@ export const ThumbnailCanvas: React.FC<ThumbnailCanvasProps> = ({
     const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
     return { x, y };
   };
+
+  const isAttention =
+    student.flags.isHandRaised ||
+    student.flags.isLocked ||
+    student.recentLogs.length > 0 ||
+    telemetry.exhibitSourceId === student.machineId ||
+    telemetry.activeMode !== 'idle';
 
   return (
     <canvas
@@ -328,7 +337,9 @@ export const ThumbnailCanvas: React.FC<ThumbnailCanvasProps> = ({
             }
           : undefined
       }
-      className="block w-full h-full object-cover"
+      className={`block w-full h-full object-cover cg-motion-fast ${
+        calmMode && !isAttention ? 'saturate-[0.35] brightness-[0.92] group-hover:saturate-100 group-hover:brightness-100' : ''
+      }`}
     />
   );
 };
