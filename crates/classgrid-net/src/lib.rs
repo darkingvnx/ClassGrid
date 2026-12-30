@@ -1,5 +1,6 @@
 pub mod discovery;
 pub mod file_engine;
+pub mod file_p2p;
 pub mod multicast_fec;
 pub mod relay_tree;
 pub mod secure_transport;
@@ -87,6 +88,7 @@ mod tests {
                     ram_total_mb: 8192,
                     has_hw_h264_decode: true,
                     udp_media_port: 49200 + i,
+                    file_p2p_port: 49300 + i,
                 },
                 avg_rtt_ms: 0.4 + (i as f32 * 0.01),
                 cpu_idle_pct: 95,
@@ -283,5 +285,168 @@ mod tests {
         let last = sealed.len() - 1;
         sealed[last] ^= 0x80;
         assert!(cipher.open_packet(&sealed).is_err());
+    }
+
+    #[tokio::test]
+    async fn p2p_distribute_1_to_80_over_noise_relay_tree_verifies_all_80_copies() {
+        use crate::file_p2p::{distribute_file_p2p, StudentP2pFileServer};
+        use tokio::sync::mpsc;
+
+        let psk = derive_classroom_psk("Lab01-P2P-File-Test");
+        let tmp_root = std::env::temp_dir().join(format!(
+            "classgrid_p2p_dist80_{}",
+            std::process::id()
+        ));
+        let _ = tokio::fs::remove_dir_all(&tmp_root).await;
+        tokio::fs::create_dir_all(&tmp_root).await.unwrap();
+
+        // Create a realistic multi-chunk file (200 KB with 64 KB chunks = 4 chunks)
+        let src_path = tmp_root.join("DeThi_TinHoc.zip");
+        let payload: Vec<u8> = (0..200_000usize).map(|i| ((i * 31) % 251) as u8).collect();
+        tokio::fs::write(&src_path, &payload).await.unwrap();
+
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        let mut peer_addrs = Vec::with_capacity(80);
+        let mut server_handles = Vec::with_capacity(80);
+
+        for i in 1..=80usize {
+            let student_root = tmp_root.join(format!("student_{i:02}"));
+            let srv = StudentP2pFileServer::bind(
+                "127.0.0.1:0".parse().unwrap(),
+                student_root,
+                psk,
+                Some(done_tx.clone()),
+            )
+            .await
+            .unwrap();
+            peer_addrs.push(srv.local_addr());
+            server_handles.push(tokio::spawn(async move {
+                let _ = srv.run().await;
+            }));
+        }
+
+        // Distribute from Teacher using K=4 P2P Cut-Through Relay Tree (4 -> 16 -> 60)
+        let report = distribute_file_p2p(
+            &src_path,
+            7001,
+            "BaiTap_Tuan05",
+            &peer_addrs,
+            &psk,
+            4,
+            64 * 1024,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(report.total_peers, 80);
+        assert_eq!(report.teacher_direct_peers, 4, "Teacher must only upload to 4 Tier-1 relays!");
+        assert_eq!(report.tree_depth, 3, "80 peers with K=4 must complete in 3 hops");
+        assert_eq!(report.total_chunks, 4);
+
+        // Verify ALL 80 student servers received & verified the exact file
+        let mut received_count = 0usize;
+        while received_count < 80 {
+            let ev = tokio::time::timeout(std::time::Duration::from_secs(5), done_rx.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(ev.job_id, 7001);
+            assert!(ev.saved_path.exists());
+            received_count += 1;
+        }
+        assert_eq!(received_count, 80);
+
+        // Spot-check deepest Tier-3 leaf (#80) matches byte-for-byte
+        let leaf80 = tmp_root
+            .join("student_80")
+            .join("BaiTap_Tuan05")
+            .join("DeThi_TinHoc.zip");
+        assert_eq!(tokio::fs::read(&leaf80).await.unwrap(), payload);
+
+        for h in server_handles {
+            h.abort();
+        }
+        let _ = tokio::fs::remove_dir_all(&tmp_root).await;
+    }
+
+    #[tokio::test]
+    async fn collect_80_submissions_respects_concurrency_cap_and_organizes_folders() {
+        use crate::file_p2p::{upload_submission_file, TeacherCollectServer};
+        use std::sync::atomic::Ordering;
+
+        let psk = derive_classroom_psk("Lab01-Collect-Test");
+        let tmp_root = std::env::temp_dir().join(format!(
+            "classgrid_collect80_{}",
+            std::process::id()
+        ));
+        let _ = tokio::fs::remove_dir_all(&tmp_root).await;
+        let submissions_dir = tmp_root.join("TeacherSubmissions");
+        let student_src_dir = tmp_root.join("StudentWork");
+        tokio::fs::create_dir_all(&student_src_dir).await.unwrap();
+
+        // Teacher allows at most 4 concurrent student uploads to protect SSD/HDD I/O
+        let collector = TeacherCollectServer::bind(
+            "127.0.0.1:0".parse().unwrap(),
+            submissions_dir.clone(),
+            psk,
+            4,
+        )
+        .await
+        .unwrap();
+        let collect_addr = collector.local_addr();
+        let metrics = collector.metrics();
+        let srv_handle = tokio::spawn(async move {
+            let _ = collector.run().await;
+        });
+
+        // 80 students submit their assignment files simultaneously over Noise_XXpsk3
+        let mut uploads = Vec::with_capacity(80);
+        for i in 1..=80usize {
+            let fpath = student_src_dir.join(format!("student_{i:02}_baitap.cpp"));
+            let content = format!("// Submission from PC-{i:02}\nint main() {{ return {i}; }}\n");
+            tokio::fs::write(&fpath, content.as_bytes()).await.unwrap();
+
+            uploads.push(tokio::spawn(async move {
+                upload_submission_file(
+                    collect_addr,
+                    &psk,
+                    9001,
+                    i as u64,
+                    "2026-12-30_KiemTra",
+                    &format!("ID-{i:02}"),
+                    &format!("PC-{i:02}"),
+                    &format!("HocSinh_{i:02}"),
+                    0,
+                    &fpath,
+                    0,
+                )
+                .await
+                .unwrap();
+            }));
+        }
+
+        for u in uploads {
+            u.await.unwrap();
+        }
+
+        assert_eq!(metrics.completed_files.load(Ordering::Relaxed), 80);
+        assert_eq!(metrics.failed_files.load(Ordering::Relaxed), 0);
+        let peak = metrics.peak_concurrent_uploads.load(Ordering::SeqCst);
+        assert!(
+            peak <= 4 && peak >= 1,
+            "ConcurrencySemaphore must bound peak simultaneous disk writes to <= 4 (got {peak})"
+        );
+
+        // Verify auto-organized directory layout for PC-80
+        let pc80_file = submissions_dir
+            .join("2026-12-30_KiemTra")
+            .join("PC-80_HocSinh_80")
+            .join("student_80_baitap.cpp");
+        assert!(pc80_file.exists());
+        let text = tokio::fs::read_to_string(&pc80_file).await.unwrap();
+        assert!(text.contains("return 80;"));
+
+        srv_handle.abort();
+        let _ = tokio::fs::remove_dir_all(&tmp_root).await;
     }
 }

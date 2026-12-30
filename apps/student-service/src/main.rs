@@ -1,12 +1,17 @@
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use classgrid_license::{decode_key_bytes, now_unix_secs, verify_seat_lease_student_side};
+use classgrid_net::file_p2p::{
+    scan_submission_directory, upload_submission_file, ReceivedDistributeFile, StudentP2pFileServer,
+};
 use classgrid_net::multicast_fec::FecFrameReassembler;
 use classgrid_net::secure_transport::{
     connect_noise_client, derive_classroom_psk, derive_media_session_key, MediaShardCipher,
 };
 use classgrid_proto::control::{ControlMessage, StudentCapabilities};
+use classgrid_proto::file_transfer::{FileTransferControl, DEFAULT_CHUNK_SIZE};
 use classgrid_sys::self_protect::harden_current_process_dacl;
 use ed25519_dalek::VerifyingKey;
 use tokio::net::{TcpStream, UdpSocket};
@@ -35,6 +40,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .or_else(|| std::env::var("COMPUTERNAME").ok())
         .unwrap_or_else(|| "STUDENT-01".to_string());
     let classroom_pass = flag_value(&args, "--classroom-key").unwrap_or("ClassGrid-Default-Room");
+    let receive_dir = PathBuf::from(
+        flag_value(&args, "--receive-dir").unwrap_or("./ClassGrid_Received"),
+    );
     let pubkey_path = flag_value(&args, "--pubkey");
 
     let classroom_psk = derive_classroom_psk(classroom_pass);
@@ -46,11 +54,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         VerifyingKey::from_bytes(&bytes).expect("invalid Ed25519 key")
     });
 
+    // Bind UDP Media socket + Dedicated Encrypted P2P File Relay Listener
     let media_sock = UdpSocket::bind("0.0.0.0:0").await?;
     let media_port = media_sock.local_addr()?.port();
+
+    let (dist_done_tx, mut dist_done_rx) =
+        tokio::sync::mpsc::unbounded_channel::<ReceivedDistributeFile>();
+    let p2p_file_srv = StudentP2pFileServer::bind(
+        "0.0.0.0:0".parse()?,
+        receive_dir.clone(),
+        classroom_psk,
+        Some(dist_done_tx),
+    )
+    .await?;
+    let file_p2p_port = p2p_file_srv.local_addr().port();
+    tokio::spawn(async move {
+        if let Err(e) = p2p_file_srv.run().await {
+            warn!("P2P file listener exited: {e}");
+        }
+    });
+
     info!(
-        "ClassGrid Student Service started (machine_id={}, media_udp_port={}, encrypted=Noise_XXpsk3)",
-        machine_id, media_port
+        "ClassGrid Student Service started (machine_id={}, media_udp={}, file_p2p={}, encrypted=Noise_XXpsk3)",
+        machine_id, media_port, file_p2p_port
     );
 
     #[cfg(windows)]
@@ -77,6 +103,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             ram_total_mb: 8192,
             has_hw_h264_decode: true,
             udp_media_port: media_port,
+            file_p2p_port,
         },
     };
     ctrl_writer.send(&reg).await?;
@@ -111,8 +138,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // Dedicated cancel-safe control reader task: prevents UDP/timer select branches
-    // from ever cancelling `ctrl_reader.recv()` mid-frame and desynchronizing Noise nonces.
+    // Dedicated cancel-safe control reader task
     let (ctrl_tx, mut ctrl_rx) = tokio::sync::mpsc::channel::<ControlMessage>(64);
     tokio::spawn(async move {
         while let Ok(msg) = ctrl_reader.recv::<ControlMessage>().await {
@@ -126,6 +152,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut reassembler = FecFrameReassembler::new(16);
     let mut udp_buf = vec![0u8; 2048];
     let mut hb_tick = tokio::time::interval(Duration::from_secs(5));
+    let mut active_collect_session = String::from("Session");
+    let mut cached_collect_files: Vec<PathBuf> = Vec::new();
 
     loop {
         tokio::select! {
@@ -141,6 +169,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     break;
                 }
             }
+            Some(done) = dist_done_rx.recv() => {
+                info!(
+                    "P2P Distribute complete: job={}, saved={}, relayed_to={}",
+                    done.job_id,
+                    done.saved_path.display(),
+                    done.relayed_to_children
+                );
+                let _ = ctrl_writer.send(&ControlMessage::FileTransfer(
+                    FileTransferControl::TransferComplete {
+                        job_id: done.job_id,
+                        machine_id: machine_id.clone(),
+                        verified_ok: true,
+                        error: None,
+                    }
+                )).await;
+            }
             ctrl = ctrl_rx.recv() => {
                 match ctrl {
                     Some(ControlMessage::AssignRelayTree(assign)) => {
@@ -154,6 +198,75 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     Some(ControlMessage::SetLockScreen { locked, message, failsafe_timeout_secs }) => {
                         info!("LockScreen={locked} (failsafe={failsafe_timeout_secs}s): {message}");
                     }
+                    Some(ControlMessage::FileTransfer(FileTransferControl::CollectRequest {
+                        job_id,
+                        session_name,
+                        source_dir,
+                        allowed_extensions,
+                        max_total_bytes,
+                    })) => {
+                        active_collect_session = session_name;
+                        let collect_dir = PathBuf::from(&source_dir);
+                        match scan_submission_directory(
+                            &collect_dir,
+                            &allowed_extensions,
+                            max_total_bytes,
+                            DEFAULT_CHUNK_SIZE,
+                        ).await {
+                            Ok(files) => {
+                                cached_collect_files = files
+                                    .iter()
+                                    .map(|f| collect_dir.join(&f.relative_path))
+                                    .collect();
+                                let student_user = std::env::var("USERNAME")
+                                    .or_else(|_| std::env::var("USER"))
+                                    .unwrap_or_else(|_| "Student".to_string());
+                                let _ = ctrl_writer.send(&ControlMessage::FileTransfer(
+                                    FileTransferControl::CollectManifest {
+                                        job_id,
+                                        machine_id: machine_id.clone(),
+                                        computer_name: machine_id.clone(),
+                                        student_name: student_user,
+                                        files,
+                                    }
+                                )).await;
+                            }
+                            Err(e) => warn!("Collect scan failed on {}: {e}", collect_dir.display()),
+                        }
+                    }
+                    Some(ControlMessage::FileTransfer(FileTransferControl::UploadTicketGrant {
+                        job_id,
+                        ticket_id,
+                        collect_addr,
+                        file_index,
+                        resume_from_chunk,
+                    })) => {
+                        if let Some(fpath) = cached_collect_files.get(file_index as usize).cloned() {
+                            let session = active_collect_session.clone();
+                            let mid = machine_id.clone();
+                            let student_user = std::env::var("USERNAME")
+                                .or_else(|_| std::env::var("USER"))
+                                .unwrap_or_else(|_| "Student".to_string());
+                            tokio::spawn(async move {
+                                match upload_submission_file(
+                                    collect_addr,
+                                    &classroom_psk,
+                                    job_id,
+                                    ticket_id,
+                                    &session,
+                                    &mid,
+                                    &mid,
+                                    &student_user,
+                                    file_index,
+                                    &fpath,
+                                    resume_from_chunk,
+                                ).await {
+                                    Ok(()) => info!("Uploaded submission {} (job={})", fpath.display(), job_id),
+                                    Err(e) => warn!("Submission upload failed: {e}"),
+                                }
+                            });
+                        }
+                    }
                     Some(_) => {}
                     None => {
                         warn!("Encrypted control channel closed");
@@ -163,7 +276,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             udp = media_sock.recv_from(&mut udp_buf) => {
                 if let Ok((n, _src)) = udp {
-                    // Forward encrypted UDP shard directly to downstream children (zero decrypt/re-encrypt!)
                     for child in &relay_children {
                         let _ = media_sock.send_to(&udp_buf[..n], child).await;
                     }

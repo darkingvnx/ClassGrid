@@ -13,6 +13,7 @@ pub struct StudentCapabilities {
     pub ram_total_mb: u32,
     pub has_hw_h264_decode: bool,
     pub udp_media_port: u16,
+    pub file_p2p_port: u16,
 }
 
 /// UDP discovery beacon sent by Teacher or Student on LAN (`239.255.42.9:49150`).

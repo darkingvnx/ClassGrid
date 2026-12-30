@@ -149,6 +149,7 @@ async fn run_virtual_student(
             ram_total_mb: 8192,
             has_hw_h264_decode: true,
             udp_media_port: media_port,
+            file_p2p_port: 0,
         },
     };
     tcp_writer.send(&reg).await?;

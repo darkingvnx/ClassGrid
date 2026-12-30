@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -7,12 +8,14 @@ use std::time::{Duration, Instant};
 use classgrid_license::{
     collect_local_hwid, decode_key_bytes, now_unix_secs, verify_teacher_license, SeatManager,
 };
+use classgrid_net::file_p2p::{distribute_file_p2p, TeacherCollectServer};
 use classgrid_net::multicast_fec::{encode_frame_fec, FecProfile, TokenBucketPacer};
 use classgrid_net::relay_tree::{build_relay_tree, RelayPeer};
 use classgrid_net::secure_transport::{
     accept_noise_server, derive_classroom_psk, derive_media_session_key, MediaShardCipher,
 };
 use classgrid_proto::control::{ControlMessage, SeatLeasePacket, StudentCapabilities};
+use classgrid_proto::file_transfer::{FileTransferControl, DEFAULT_CHUNK_SIZE};
 use classgrid_proto::media::FrameKind;
 use ed25519_dalek::VerifyingKey;
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
@@ -22,6 +25,7 @@ use tracing::{info, warn};
 struct ConnectedStudent {
     machine_id: String,
     media_addr: SocketAddr,
+    file_p2p_addr: SocketAddr,
     capabilities: StudentCapabilities,
     tx: mpsc::Sender<ControlMessage>,
 }
@@ -33,11 +37,11 @@ struct TeacherState {
     relay_tree_depth: u8,
     thumbnails_received: AtomicU64,
     teacher_media_addr: SocketAddr,
+    collect_addr: SocketAddr,
+    next_ticket_id: AtomicU64,
 }
 
 impl TeacherState {
-    /// Recomputes the balanced K=5 Hierarchical Relay Tree across all connected students
-    /// and pushes `AssignRelayTree` to every node over the Noise-encrypted Control Channel.
     fn rebuild_and_push_relay_tree(&mut self, stream_id: u32) {
         let peers: Vec<RelayPeer> = self
             .students
@@ -61,6 +65,14 @@ impl TeacherState {
             }
         }
     }
+
+    fn all_file_p2p_addrs(&self) -> Vec<SocketAddr> {
+        self.students
+            .values()
+            .filter(|s| s.file_p2p_addr.port() != 0)
+            .map(|s| s.file_p2p_addr)
+            .collect()
+    }
 }
 
 #[tokio::main]
@@ -79,6 +91,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let license_path = flag_value(&args, "--license").expect("missing --license <path.cglic>");
     let pubkey_path = flag_value(&args, "--pubkey").expect("missing --pubkey <vendor.pub>");
     let classroom_pass = flag_value(&args, "--classroom-key").unwrap_or("ClassGrid-Default-Room");
+    let submissions_dir = PathBuf::from(
+        flag_value(&args, "--submissions-dir").unwrap_or("./ClassGrid_Submissions"),
+    );
+    let distribute_file_opt = flag_value(&args, "--distribute-file").map(PathBuf::from);
     let auto_broadcast = args.iter().any(|a| a == "--auto-broadcast");
     let broadcast_fps: u64 = flag_value(&args, "--fps")
         .and_then(|s| s.parse().ok())
@@ -109,6 +125,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let media_sock = Arc::new(UdpSocket::bind("127.0.0.1:0").await?);
     let teacher_media_addr = media_sock.local_addr()?;
 
+    // 2. Start Dedicated Concurrency-Bounded File Collect Server (max 4 simultaneous disk writes)
+    let collect_bind = SocketAddr::new(bind_addr.ip(), 0);
+    let collect_srv =
+        TeacherCollectServer::bind(collect_bind, submissions_dir, *classroom_psk, 4).await?;
+    let collect_addr = collect_srv.local_addr();
+    let collect_metrics = collect_srv.metrics();
+    tokio::spawn(async move {
+        if let Err(e) = collect_srv.run().await {
+            warn!("TeacherCollectServer stopped: {e}");
+        }
+    });
+
     let state = Arc::new(Mutex::new(TeacherState {
         seat_mgr: SeatManager::new(payload.max_seats, 120, license_token),
         students: HashMap::new(),
@@ -116,9 +144,44 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         relay_tree_depth: 0,
         thumbnails_received: AtomicU64::new(0),
         teacher_media_addr,
+        collect_addr,
+        next_ticket_id: AtomicU64::new(1),
     }));
 
-    // 2. Spawn Encrypted Broadcast 1-to-80 Engine (FEC + ChaCha20-Poly1305 AEAD + Pacer + Relay Tree K=5)
+    // 3. Optional one-shot P2P File Distribute trigger once students connect
+    if let Some(src_file) = distribute_file_opt {
+        let st_dist = state.clone();
+        let psk_dist = classroom_psk.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let peers = { st_dist.lock().await.all_file_p2p_addrs() };
+            if !peers.is_empty() {
+                match distribute_file_p2p(
+                    &src_file,
+                    1,
+                    "Teacher_Materials",
+                    &peers,
+                    &psk_dist,
+                    4,
+                    DEFAULT_CHUNK_SIZE,
+                )
+                .await
+                {
+                    Ok(rep) => info!(
+                        "P2P File Distribute Complete: {} peers via {} Tier-1 relays (depth={}, {} bytes, sha256={})",
+                        rep.total_peers,
+                        rep.teacher_direct_peers,
+                        rep.tree_depth,
+                        rep.total_bytes,
+                        &rep.sha256_hex[..16]
+                    ),
+                    Err(e) => warn!("P2P File Distribute failed: {e}"),
+                }
+            }
+        });
+    }
+
+    // 4. Spawn Encrypted Broadcast 1-to-80 Engine
     if auto_broadcast {
         let state_bcast = state.clone();
         let sock_bcast = media_sock.clone();
@@ -128,32 +191,35 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    // 3. Periodic telemetry logger
+    // 5. Periodic telemetry logger
     {
         let state_log = state.clone();
+        let cm = collect_metrics.clone();
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(Duration::from_secs(2));
             loop {
                 tick.tick().await;
                 let st = state_log.lock().await;
                 let thumbs = st.thumbnails_received.load(Ordering::Relaxed);
+                let collected = cm.completed_files.load(Ordering::Relaxed);
                 info!(
-                    "[Teacher Telemetry] Seats={}/{}, RelayTier1={}, TreeDepth={}, ThumbnailsRecv={}",
+                    "[Teacher Telemetry] Seats={}/{}, RelayTier1={}, TreeDepth={}, ThumbnailsRecv={}, CollectedFiles={}",
                     st.students.len(),
                     st.seat_mgr.max_seats(),
                     st.relay_direct_children.len(),
                     st.relay_tree_depth,
-                    thumbs
+                    thumbs,
+                    collected
                 );
             }
         });
     }
 
-    // 4. Accept Noise-Encrypted Student TCP Control Connections
+    // 6. Accept Noise-Encrypted Student TCP Control Connections
     let listener = TcpListener::bind(bind_addr).await?;
     info!(
-        "ClassGrid Teacher Core listening on {} (media UDP={}, encrypted)",
-        bind_addr, teacher_media_addr
+        "ClassGrid Teacher Core listening on {} (media UDP={}, file collect TCP={}, encrypted)",
+        bind_addr, teacher_media_addr, collect_addr
     );
 
     loop {
@@ -174,7 +240,6 @@ async fn handle_student_connection(
     state: Arc<Mutex<TeacherState>>,
     classroom_psk: &[u8; 32],
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    // Establish mutual-auth Noise_XXpsk3 encrypted channel before exchanging any application message
     let (mut reader, mut writer) = accept_noise_server(stream, classroom_psk).await?;
 
     let first: ControlMessage = reader.recv().await?;
@@ -188,6 +253,7 @@ async fn handle_student_connection(
 
     let (tx, mut rx) = mpsc::channel::<ControlMessage>(64);
     let media_addr = SocketAddr::new(peer_addr.ip(), capabilities.udp_media_port);
+    let file_p2p_addr = SocketAddr::new(peer_addr.ip(), capabilities.file_p2p_port);
 
     let ack = {
         let mut st = state.lock().await;
@@ -203,8 +269,9 @@ async fn handle_student_connection(
                     ConnectedStudent {
                         machine_id: machine_id.clone(),
                         media_addr,
+                        file_p2p_addr,
                         capabilities,
-                        tx,
+                        tx: tx.clone(),
                     },
                 );
                 st.rebuild_and_push_relay_tree(1);
@@ -248,6 +315,40 @@ async fn handle_student_connection(
                 let st = state.lock().await;
                 st.thumbnails_received.fetch_add(1, Ordering::Relaxed);
             }
+            Ok(ControlMessage::FileTransfer(FileTransferControl::CollectManifest {
+                job_id,
+                files,
+                ..
+            })) => {
+                let (collect_addr, start_ticket) = {
+                    let st = state.lock().await;
+                    let base = st
+                        .next_ticket_id
+                        .fetch_add(files.len() as u64, Ordering::Relaxed);
+                    (st.collect_addr, base)
+                };
+                for (file_idx, _) in files.iter().enumerate() {
+                    let grant = ControlMessage::FileTransfer(FileTransferControl::UploadTicketGrant {
+                        job_id,
+                        ticket_id: start_ticket + file_idx as u64,
+                        collect_addr,
+                        file_index: file_idx as u16,
+                        resume_from_chunk: 0,
+                    });
+                    let _ = tx.send(grant).await;
+                }
+            }
+            Ok(ControlMessage::FileTransfer(FileTransferControl::TransferComplete {
+                job_id,
+                machine_id,
+                verified_ok,
+                error,
+            })) => {
+                info!(
+                    "File transfer ack from {} (job={}, ok={}, err={:?})",
+                    machine_id, job_id, verified_ok, error
+                );
+            }
             Ok(_) => {}
             Err(_) => break,
         }
@@ -263,8 +364,6 @@ async fn handle_student_connection(
     Ok(())
 }
 
-/// Pushes FEC-encoded + ChaCha20-Poly1305 AEAD encrypted frames paced via Token Bucket
-/// to ONLY the Tier-1 Relay Super-Nodes (max 5 streams out of Teacher NIC).
 async fn run_broadcast_loop(
     state: Arc<Mutex<TeacherState>>,
     sock: Arc<UdpSocket>,

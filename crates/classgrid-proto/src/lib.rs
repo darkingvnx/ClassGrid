@@ -111,6 +111,7 @@ mod tests {
                 ram_total_mb: 8192,
                 has_hw_h264_decode: true,
                 udp_media_port: 49210,
+                file_p2p_port: 49211,
             },
         };
 
