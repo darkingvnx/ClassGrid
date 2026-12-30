@@ -76,6 +76,18 @@ export interface IClassGridBridge {
   runLanDiagnostics(): Promise<LanDiagnosticResult>;
   pushSignedOfflineUpdate(machineIds: string[]): Promise<FileTransferJob>;
 
+  // --- Native Desktop Window Controls & Commercial DPAPI Setup ---
+  windowMinimize(): Promise<void>;
+  windowToggleMaximize(): Promise<boolean>;
+  windowClose(): Promise<void>;
+  windowStartDragging(): Promise<void>;
+  saveCommercialSetup(payload: {
+    classroomId: string;
+    classroomPassphrase: string;
+    uninstallPassword: string;
+    licenseToken: string;
+  }): Promise<LicenseStatus>;
+
   // --- Real-time Event Streams (khớp Tauri listen()) ---
   onStudentsUpdated(cb: (students: StudentNode[]) => void): Unsubscribe;
   onThumbnailFrame(cb: (frame: ThumbnailFrameEvent) => void): Unsubscribe;

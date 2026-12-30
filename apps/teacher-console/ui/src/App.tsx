@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   BarChart3,
   CheckCircle2,
   Circle,
   ClipboardCheck,
+  Copy,
   ExternalLink,
   FolderDown,
   Grid2x2,
@@ -16,8 +18,10 @@ import {
   Map,
   MessageSquare,
   Minus,
+  Monitor,
   Moon,
   PanelLeft,
+  Play,
   Power,
   Radio,
   RotateCw,
@@ -37,7 +41,12 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { activeClassGridApi as classGridApi, isTauriDesktopRuntime } from './api';
+import {
+  demoClassGridApi,
+  isTauriDesktopRuntime,
+  nativeTauriApi,
+  type IClassGridBridge,
+} from './api';
 import type {
   AttendanceRecord,
   BroadcastConfig,
@@ -86,14 +95,23 @@ interface ToastItem {
 /**
  * ClassGrid Teacher Console — Commercial EduClean Pro Production UI.
  *
- * Wired to `activeClassGridApi` (auto-selects Tauri v2 Rust `TeacherController` on Windows
- * desktop, or `MockClassGridAdapter` in browser preview).
+ * - Native Windows 11 frameless window buttons (Minimize, Maximize/Restore, Close, Drag)
+ *   always invoke `nativeTauriApi` directly.
+ * - Supports seamless switching between Live LAN Mode (real Rust `TeacherController`)
+ *   and 80-PC Simulation Demo Mode for instant evaluation on any single Windows PC.
  */
 export const App: React.FC = () => {
+  const isNativeDesktop = isTauriDesktopRuntime();
+  const [demoMode, setDemoMode] = useState<boolean>(!isNativeDesktop);
+  const classGridApi: IClassGridBridge = useMemo(
+    () => (demoMode || !nativeTauriApi ? demoClassGridApi : nativeTauriApi),
+    [demoMode]
+  );
+
   const [theme, setTheme] = useState<'dark' | 'light'>('light');
   const [locale, setLocale] = useState<Locale>('vi');
+  const [isMaximized, setIsMaximized] = useState(false);
   const t = I18N_MESSAGES[locale];
-  const isNativeDesktop = isTauriDesktopRuntime();
 
   // Core data from bridge (zero scattered mock data)
   const [students, setStudents] = useState<StudentNode[]>([]);
@@ -104,9 +122,9 @@ export const App: React.FC = () => {
     totalCount: 80,
     activeMode: 'idle',
     relayFanoutK: 5,
-    nicTxMbps: 0.3,
-    nicRxMbps: 1.8,
-    avgRttMs: 2,
+    nicTxMbps: 0.0,
+    nicRxMbps: 0.0,
+    avgRttMs: 0,
     fecRecoveredPackets: 0,
     activeRelays: 0,
     abrTierLabel: 'Standby',
@@ -122,7 +140,7 @@ export const App: React.FC = () => {
   const [diagnostic, setDiagnostic] = useState<LanDiagnosticResult | null>(null);
   const [transferJobs, setTransferJobs] = useState<FileTransferJob[]>([]);
 
-  // Workspace, selection & layout UI state (EduClean Pro defaults: expanded sidebar, 6x4 clean grid)
+  // Workspace, selection & layout UI state
   const [workspace, setWorkspace] = useState<WorkspaceTab>('grid');
   const [sidebarExpanded, setSidebarExpanded] = useState<boolean>(true);
   const [filter, setFilter] = useState<QuickFilter>('all');
@@ -161,25 +179,69 @@ export const App: React.FC = () => {
     setToasts((prev) => [...prev.slice(-2), { id, text, tone }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 3200);
+    }, 3800);
   }, []);
 
+  // Safe async executor catching all backend/IPC errors cleanly into a visible Danger toast
+  const runAction = useCallback(
+    async <T,>(fn: () => Promise<T>, successMsg?: string, tone: ToastItem['tone'] = 'success'): Promise<T | undefined> => {
+      try {
+        const res = await fn();
+        if (successMsg) pushToast(successMsg, tone);
+        return res;
+      } catch (err) {
+        const msg = typeof err === 'string' ? err : err instanceof Error ? err.message : 'Thao tác thất bại';
+        pushToast(msg, 'danger');
+        return undefined;
+      }
+    },
+    [pushToast]
+  );
+
+  // Native Windows 11 frameless window handlers (ALWAYS target nativeTauriApi)
+  const handleWindowMinimize = useCallback(() => {
+    nativeTauriApi?.windowMinimize().catch(() => {});
+  }, []);
+
+  const handleWindowToggleMaximize = useCallback(() => {
+    nativeTauriApi
+      ?.windowToggleMaximize()
+      .then((max) => setIsMaximized(max))
+      .catch(() => {});
+  }, []);
+
+  const handleWindowClose = useCallback(() => {
+    nativeTauriApi?.windowClose().catch(() => {});
+  }, []);
+
+  const handleTitlebarMouseDown = useCallback((e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('button, input, select, a, [data-no-drag]')) return;
+    nativeTauriApi?.windowStartDragging().catch(() => {});
+  }, []);
+
+  // Bootstrap & subscribe whenever bridge switches (Live LAN <-> Demo 80 PCs)
   useEffect(() => {
+    let active = true;
+    setSelectedIds(new Set());
+    setInspectedId(null);
+
     Promise.all([
-      classGridApi.getInitialStudents(),
-      classGridApi.getMonitors(),
-      classGridApi.getLicenseStatus(),
-      classGridApi.getTelemetry(),
-      classGridApi.getPolicyPresets(),
-      classGridApi.getNetworkAdapters(),
-      classGridApi.getAttendance(),
-      classGridApi.getActivePoll(),
-      classGridApi.getOfflineUpdateInfo(),
+      classGridApi.getInitialStudents().catch(() => []),
+      classGridApi.getMonitors().catch(() => []),
+      classGridApi.getLicenseStatus().catch(() => null),
+      classGridApi.getTelemetry().catch(() => null),
+      classGridApi.getPolicyPresets().catch(() => []),
+      classGridApi.getNetworkAdapters().catch(() => []),
+      classGridApi.getAttendance().catch(() => []),
+      classGridApi.getActivePoll().catch(() => null),
+      classGridApi.getOfflineUpdateInfo().catch(() => null),
     ]).then(([st, mons, lic, tel, pre, nics, att, poll, upd]) => {
+      if (!active) return;
       setStudents(st);
       setMonitors(mons);
       setLicense(lic);
-      setTelemetry(tel);
+      if (tel) setTelemetry(tel);
       setPresets(pre);
       setAdapters(nics);
       setAttendance(att);
@@ -187,25 +249,33 @@ export const App: React.FC = () => {
       setUpdateInfo(upd);
     });
 
-    const unsubStudents = classGridApi.onStudentsUpdated(setStudents);
+    const unsubStudents = classGridApi.onStudentsUpdated((next) => {
+      if (active) setStudents(next);
+    });
     const unsubTelemetry = classGridApi.onTelemetryTick((snap) => {
-      setTelemetry(snap);
-      setTick((v) => v + 1);
+      if (active) {
+        setTelemetry(snap);
+        setTick((v) => v + 1);
+      }
     });
     const unsubTransfer = classGridApi.onTransferProgress((job) => {
+      if (!active) return;
       setTransferJobs((prev) =>
         prev.some((j) => j.jobId === job.jobId) ? prev.map((j) => (j.jobId === job.jobId ? job : j)) : [job, ...prev]
       );
     });
-    const unsubPoll = classGridApi.onPollUpdated(setActivePoll);
+    const unsubPoll = classGridApi.onPollUpdated((poll) => {
+      if (active) setActivePoll(poll);
+    });
 
     return () => {
+      active = false;
       unsubStudents();
       unsubTelemetry();
       unsubTransfer();
       unsubPoll();
     };
-  }, []);
+  }, [classGridApi]);
 
   const counts = useMemo(() => {
     let online = 0;
@@ -250,7 +320,6 @@ export const App: React.FC = () => {
     });
   }, [students, filter, searchQuery]);
 
-  // Scoped states (accurately reflect EITHER selected subset OR whole online classroom!)
   const scopedOnlineStudents = useMemo(() => {
     if (selectedIds.size > 0) {
       return students.filter((s) => selectedIds.has(s.machineId) && s.state === 'online');
@@ -287,66 +356,72 @@ export const App: React.FC = () => {
     [students, telemetry.exhibitSourceId]
   );
 
+  const primaryLanIp = useMemo(
+    () => adapters.find((a) => a.selected)?.ipv4 ?? adapters[0]?.ipv4 ?? '192.168.1.10',
+    [adapters]
+  );
+
   const getTargetIds = useCallback(() => Array.from(selectedIds), [selectedIds]);
   const getTargetCount = useCallback(
     () => (selectedIds.size > 0 ? selectedIds.size : counts.online),
     [selectedIds.size, counts.online]
   );
 
-  // Actions wired to activeClassGridApi
   const handleToggleBroadcast = useCallback(async () => {
     if (isBroadcasting || isExhibiting) {
-      await classGridApi.stopBroadcast();
-      pushToast('Đã dừng trình chiếu màn hình', 'info');
+      await runAction(() => classGridApi.stopBroadcast(), 'Đã dừng trình chiếu màn hình', 'info');
     } else {
-      await classGridApi.startBroadcast(broadcastConfig);
-      pushToast(
+      await runAction(
+        () => classGridApi.startBroadcast(broadcastConfig),
         `Đang trình chiếu 1→${counts.online} máy (${
           broadcastConfig.transport === 'force_relay_tree' ? 'Relay Tree K=5' : 'Multicast + FEC'
         })`,
         'success'
       );
     }
-  }, [isBroadcasting, isExhibiting, broadcastConfig, counts.online, pushToast]);
+  }, [isBroadcasting, isExhibiting, broadcastConfig, counts.online, classGridApi, runAction]);
 
   const handleToggleLockTarget = useCallback(
     async (ids: string[], locked: boolean) => {
       const affected = ids.length > 0 ? ids.length : counts.online;
-      await classGridApi.setLockState(ids, locked, 300);
-      pushToast(
+      await runAction(
+        () => classGridApi.setLockState(ids, locked, 300),
         locked ? `Đã khóa màn hình ${affected} máy` : `Đã mở khóa ${affected} máy`,
         locked ? 'danger' : 'success'
       );
     },
-    [counts.online, pushToast]
+    [counts.online, classGridApi, runAction]
   );
 
   const handleToggleNetTarget = useCallback(
     async (ids: string[], blocked: boolean) => {
       const affected = ids.length > 0 ? ids.length : counts.online;
-      await classGridApi.applyWebPolicy(ids, {
-        blockAllInternet: blocked,
-        mode: 'blacklist',
-        domains: [],
-        allowedUrlPaths: [],
-      });
-      pushToast(
+      await runAction(
+        () =>
+          classGridApi.applyWebPolicy(ids, {
+            blockAllInternet: blocked,
+            mode: 'blacklist',
+            domains: [],
+            allowedUrlPaths: [],
+          }),
         blocked
           ? `Đã chặn Internet (giữ nguyên LAN) trên ${affected} máy`
           : `Đã mở lại Internet trên ${affected} máy`,
         blocked ? 'warning' : 'success'
       );
     },
-    [counts.online, pushToast]
+    [counts.online, classGridApi, runAction]
   );
 
   const handleExamModeConfirm = useCallback(() => {
     const ids = getTargetIds();
     const affected = getTargetCount();
     if (scopeAnyExam) {
-      classGridApi.setExamMode(ids, false).then(() => {
-        pushToast(`Đã tắt Chế độ Thi cử trên ${affected} máy`, 'success');
-      });
+      void runAction(
+        () => classGridApi.setExamMode(ids, false),
+        `Đã tắt Chế độ Thi cử trên ${affected} máy`,
+        'success'
+      );
       return;
     }
     setConfirmDialog({
@@ -356,12 +431,15 @@ export const App: React.FC = () => {
       affectedCount: affected,
       confirmLabel: `Bật Chế độ Thi (${affected} máy)`,
       tone: 'warning',
-      onConfirm: async () => {
-        await classGridApi.setExamMode(ids, true);
-        pushToast(`Đã bật Chế độ Thi cử cho ${affected} máy`, 'warning');
+      onConfirm: () => {
+        void runAction(
+          () => classGridApi.setExamMode(ids, true),
+          `Đã bật Chế độ Thi cử cho ${affected} máy`,
+          'warning'
+        );
       },
     });
-  }, [scopeAnyExam, getTargetIds, getTargetCount, pushToast]);
+  }, [scopeAnyExam, getTargetIds, getTargetCount, classGridApi, runAction]);
 
   const handlePowerConfirm = useCallback(
     (ids: string[], action: 'shutdown' | 'restart') => {
@@ -375,9 +453,9 @@ export const App: React.FC = () => {
         affectedCount: affected,
         confirmLabel: action === 'shutdown' ? `Tắt ${affected} máy` : `Khởi động lại ${affected} máy`,
         tone: 'danger',
-        onConfirm: async () => {
-          await classGridApi.powerAction(ids, action, false);
-          pushToast(
+        onConfirm: () => {
+          void runAction(
+            () => classGridApi.powerAction(ids, action, false),
             action === 'shutdown'
               ? `Đã gửi lệnh tắt máy tới ${affected} máy`
               : `Đã gửi lệnh khởi động lại tới ${affected} máy`,
@@ -386,7 +464,7 @@ export const App: React.FC = () => {
         },
       });
     },
-    [counts.online, pushToast]
+    [counts.online, classGridApi, runAction]
   );
 
   // Desktop keyboard shortcuts (Ctrl+K, Ctrl+A, Esc, F5, Ctrl+L)
@@ -418,13 +496,13 @@ export const App: React.FC = () => {
 
       if (e.key === 'F5') {
         e.preventDefault();
-        handleToggleBroadcast();
+        void handleToggleBroadcast();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && workspace === 'grid') {
         e.preventDefault();
         setSelectedIds(new Set(filteredStudents.map((s) => s.machineId)));
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') {
         e.preventDefault();
-        handleToggleLockTarget(getTargetIds(), !scopeAnyLocked);
+        void handleToggleLockTarget(getTargetIds(), !scopeAnyLocked);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -471,7 +549,8 @@ export const App: React.FC = () => {
     { id: 'relay', label: t.filterRelay, count: counts.relay, accent: 'var(--accent)' },
   ];
 
-  const isSeatLimitReached = Boolean(license && telemetry.onlineCount >= license.maxSeats);
+  const isSeatLimitReached = Boolean(license && license.valid && telemetry.onlineCount >= license.maxSeats);
+  const installCmd = `msiexec /i ClassGridStudent_1.0.0_x64.msi TEACHER_IP="${primaryLanIp}:49200" CLASSROOM_ID="${license?.classroomId ?? 'LAB-01'}" /qn`;
 
   return (
     <div
@@ -479,14 +558,18 @@ export const App: React.FC = () => {
       className="cg-shell h-screen w-screen overflow-hidden select-none flex flex-col"
     >
       {/* ====================================================================
-       * 1. COMMERCIAL TITLEBAR (h-10 — 40px, Tauri drag region, NO demo switcher)
+       * 1. NATIVE WINDOWS 11 TITLEBAR (Real Drag + Working Min/Max/Close!)
        * ==================================================================== */}
       <header
-        data-tauri-drag-region="true"
-        className="h-10 shrink-0 px-3 flex items-center justify-between gap-2 border-b"
+        onMouseDown={handleTitlebarMouseDown}
+        onDoubleClick={(e) => {
+          if ((e.target as HTMLElement).closest('button, input, select, a, [data-no-drag]')) return;
+          handleWindowToggleMaximize();
+        }}
+        className="h-10 shrink-0 pl-3 pr-1 flex items-center justify-between gap-2 border-b"
         style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
       >
-        {/* Left: Brand + ClassroomID + Explicit Commercial Target Scope Badge */}
+        {/* Left: Brand + ClassroomID + Scope Indicator */}
         <div className="flex items-center gap-2 min-w-0">
           <div className="flex items-center gap-1.5 shrink-0">
             <div className="w-5 h-5 rounded-[5px] bg-[#2563eb] flex items-center justify-center text-white">
@@ -507,9 +590,9 @@ export const App: React.FC = () => {
 
           <div className="w-px h-4" style={{ backgroundColor: 'var(--border-subtle)' }} />
 
-          {/* Commercial Anti-Misclick Action Scope Indicator */}
           {selectedIds.size > 0 ? (
             <div
+              data-no-drag="true"
               className="h-6 px-2 rounded-[5px] text-[11.5px] font-medium inline-flex items-center gap-1.5 border"
               style={{
                 backgroundColor: 'var(--accent-soft)',
@@ -543,13 +626,31 @@ export const App: React.FC = () => {
               </span>
             </div>
           )}
+
+          {isNativeDesktop && (
+            <button
+              type="button"
+              onClick={() => {
+                setDemoMode((v) => !v);
+                pushToast(
+                  !demoMode ? 'Đã bật Chế độ Demo 80 máy để trải nghiệm giao diện' : 'Đã quay lại Chế độ Phòng máy LAN thật',
+                  'info'
+                );
+              }}
+              className={demoMode ? 'cg-btn cg-btn-warning-soft h-6 px-2 text-[11px]' : 'cg-btn h-6 px-2 text-[11px]'}
+              title="Chuyển nhanh giữa Phòng máy LAN thật và Giả lập 80 máy"
+            >
+              <Play size={11} strokeWidth={2} />
+              <span>{demoMode ? 'Đang chạy Demo 80 máy' : 'Chạy Demo 80 máy'}</span>
+            </button>
+          )}
         </div>
 
         {/* Center: Command Palette (Ctrl+K) */}
         <button
           type="button"
           onClick={() => setPaletteOpen(true)}
-          className="hidden md:flex items-center justify-between gap-2 h-7 w-[270px] lg:w-[320px] px-2.5 rounded-[6px] border text-[12px] cg-motion-fast hover:border-[var(--border-strong)]"
+          className="hidden md:flex items-center justify-between gap-2 h-7 w-[250px] lg:w-[300px] px-2.5 rounded-[6px] border text-[12px] cg-motion-fast hover:border-[var(--border-strong)]"
           style={{
             backgroundColor: 'var(--bg-base)',
             borderColor: 'var(--border-subtle)',
@@ -572,12 +673,12 @@ export const App: React.FC = () => {
           </kbd>
         </button>
 
-        {/* Right: Broadcast CTA, Exam Mode, Security Setup, Lang, Theme, Win11 Controls */}
+        {/* Right: Primary Controls + REAL WORKING Windows 11 Minimize/Maximize/Close Buttons */}
         <div className="flex items-center gap-1.5 shrink-0">
           <div className="flex items-center">
             <button
               type="button"
-              onClick={handleToggleBroadcast}
+              onClick={() => void handleToggleBroadcast()}
               className={
                 isBroadcasting || isExhibiting
                   ? 'cg-btn cg-btn-danger rounded-r-none border-r-0'
@@ -630,7 +731,7 @@ export const App: React.FC = () => {
             type="button"
             className="cg-btn cg-btn-ghost w-7 px-0"
             onClick={() => setLocale((l) => (l === 'vi' ? 'en' : 'vi'))}
-            title="VI / EN"
+            title="Chuyển ngôn ngữ VI / EN"
           >
             <Languages size={14} strokeWidth={1.75} />
           </button>
@@ -639,26 +740,68 @@ export const App: React.FC = () => {
             type="button"
             className="cg-btn cg-btn-ghost w-7 px-0"
             onClick={() => setTheme((m) => (m === 'dark' ? 'light' : 'dark'))}
-            title="Light / Dark"
+            title="Chuyển Light / Dark Mode"
           >
             {theme === 'dark' ? <Sun size={14} strokeWidth={1.75} /> : <Moon size={14} strokeWidth={1.75} />}
           </button>
 
-          <div className="hidden sm:flex items-center ml-1 pl-1.5 border-l gap-0.5" style={{ borderColor: 'var(--border-subtle)' }}>
-            <span className="w-7 h-7 flex items-center justify-center rounded-[4px] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] cursor-default">
-              <Minus size={13} strokeWidth={1.75} />
-            </span>
-            <span className="w-7 h-7 flex items-center justify-center rounded-[4px] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] cursor-default">
-              <Square size={11} strokeWidth={1.75} />
-            </span>
-            <span className="w-7 h-7 flex items-center justify-center rounded-[4px] text-[var(--text-secondary)] hover:bg-[#ef4444] hover:text-white cursor-default">
-              <X size={13} strokeWidth={1.75} />
-            </span>
+          {/* REAL Windows 11 Minimize / Maximize / Close Buttons */}
+          <div className="flex items-center ml-1 pl-1.5 border-l gap-0.5" style={{ borderColor: 'var(--border-subtle)' }}>
+            <button
+              type="button"
+              onClick={handleWindowMinimize}
+              title="Thu nhỏ"
+              aria-label="Minimize"
+              className="w-8 h-7 flex items-center justify-center rounded-[4px] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cg-motion-fast"
+            >
+              <Minus size={14} strokeWidth={1.75} />
+            </button>
+            <button
+              type="button"
+              onClick={handleWindowToggleMaximize}
+              title={isMaximized ? 'Khôi phục cửa sổ' : 'Phóng to'}
+              aria-label="Maximize"
+              className="w-8 h-7 flex items-center justify-center rounded-[4px] text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] cg-motion-fast"
+            >
+              {isMaximized ? <Copy size={12} strokeWidth={1.75} /> : <Square size={11} strokeWidth={1.75} />}
+            </button>
+            <button
+              type="button"
+              onClick={handleWindowClose}
+              title="Đóng ứng dụng"
+              aria-label="Close"
+              className="w-8 h-7 flex items-center justify-center rounded-[4px] text-[var(--text-secondary)] hover:bg-[#ef4444] hover:text-white cg-motion-fast"
+            >
+              <X size={14} strokeWidth={1.75} />
+            </button>
           </div>
         </div>
       </header>
 
-      {/* Seat-Limit Warning Banner (only if seats saturated) */}
+      {/* Unactivated License Banner (Live LAN mode only) */}
+      {isNativeDesktop && !demoMode && license && !license.valid && (
+        <div
+          className="h-8 px-3 shrink-0 flex items-center justify-between text-[12px] border-b"
+          style={{ backgroundColor: 'var(--warning-soft)', borderColor: 'rgba(245,158,11,0.35)', color: 'var(--warning)' }}
+        >
+          <span className="flex items-center gap-1.5 font-medium truncate">
+            <AlertTriangle size={13} strokeWidth={2} className="shrink-0" />
+            <span>
+              Máy giáo viên chưa kích hoạt bản quyền Offline (.cglic) — Hãy nhập Key để mở cổng LAN 49200 hoặc bật Demo 80 máy để trải nghiệm.
+            </span>
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button type="button" className="cg-btn h-6 px-2 text-[11px]" onClick={() => setDemoMode(true)}>
+              Bật Demo 80 máy
+            </button>
+            <button type="button" className="cg-btn cg-btn-primary h-6 px-2 text-[11px]" onClick={() => setSetupOpen(true)}>
+              Kích hoạt ngay
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Seat-Limit Warning Banner */}
       {isSeatLimitReached && (
         <div
           className="h-7 px-3 shrink-0 flex items-center justify-between text-[11.5px] border-b"
@@ -736,7 +879,7 @@ export const App: React.FC = () => {
         <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
           {workspace === 'grid' && (
             <>
-              {/* EDUCLEAN PRO 5-GROUP TEACHING RIBBON (with true 2-way toggles & clear scope safety) */}
+              {/* EDUCLEAN PRO 5-GROUP TEACHING RIBBON */}
               <div
                 className="shrink-0 border-b px-3 py-2 flex items-stretch gap-3 overflow-x-auto cg-scroll"
                 style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
@@ -750,7 +893,7 @@ export const App: React.FC = () => {
                     <button
                       type="button"
                       className={isBroadcasting || isExhibiting ? 'cg-btn cg-btn-danger' : 'cg-btn cg-btn-primary'}
-                      onClick={handleToggleBroadcast}
+                      onClick={() => void handleToggleBroadcast()}
                     >
                       <Radio size={13} strokeWidth={1.75} />
                       <span>{isBroadcasting || isExhibiting ? t.broadcastStop : t.broadcast}</span>
@@ -758,10 +901,13 @@ export const App: React.FC = () => {
                     <button
                       type="button"
                       className={telemetry.isRecording ? 'cg-btn cg-btn-danger-soft' : 'cg-btn'}
-                      onClick={async () => {
+                      onClick={() => {
                         const next = !telemetry.isRecording;
-                        await classGridApi.toggleRecording(next);
-                        pushToast(next ? 'Đang ghi bài giảng .cgrec (Zero-CPU)' : 'Đã lưu tệp .cgrec', 'info');
+                        void runAction(
+                          () => classGridApi.toggleRecording(next),
+                          next ? 'Đang ghi bài giảng .cgrec (Zero-CPU)' : 'Đã lưu tệp .cgrec',
+                          'info'
+                        );
                       }}
                     >
                       <Circle size={10} strokeWidth={2.5} className={telemetry.isRecording ? 'fill-[#ef4444] text-[#ef4444] cg-pulse-live' : ''} />
@@ -795,7 +941,7 @@ export const App: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Group 3: Lock & Block (TRUE 2-Way Toggles reflecting actual target scope!) */}
+                {/* Group 3: Lock & Block (2-Way Toggles) */}
                 <div className="flex flex-col gap-1 pr-3 border-r shrink-0" style={{ borderColor: 'var(--border-subtle)' }}>
                   <span className="text-[10.5px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
                     {t.grpControl}
@@ -804,7 +950,7 @@ export const App: React.FC = () => {
                     <button
                       type="button"
                       className={scopeAnyLocked ? 'cg-btn cg-btn-danger-soft' : 'cg-btn'}
-                      onClick={() => handleToggleLockTarget(getTargetIds(), !scopeAnyLocked)}
+                      onClick={() => void handleToggleLockTarget(getTargetIds(), !scopeAnyLocked)}
                     >
                       {scopeAnyLocked ? <Unlock size={13} strokeWidth={1.75} /> : <Lock size={13} strokeWidth={1.75} />}
                       <span>{scopeAnyLocked ? t.unlock : t.lock}</span>
@@ -812,7 +958,7 @@ export const App: React.FC = () => {
                     <button
                       type="button"
                       className={scopeAnyNetBlocked ? 'cg-btn cg-btn-warning-soft' : 'cg-btn'}
-                      onClick={() => handleToggleNetTarget(getTargetIds(), !scopeAnyNetBlocked)}
+                      onClick={() => void handleToggleNetTarget(getTargetIds(), !scopeAnyNetBlocked)}
                     >
                       {scopeAnyNetBlocked ? <Wifi size={13} strokeWidth={1.75} /> : <WifiOff size={13} strokeWidth={1.75} />}
                       <span>{scopeAnyNetBlocked ? t.unblockNet : t.blockNet}</span>
@@ -820,10 +966,13 @@ export const App: React.FC = () => {
                     <button
                       type="button"
                       className={scopeAnyMuted ? 'cg-btn cg-btn-warning-soft' : 'cg-btn'}
-                      onClick={async () => {
-                        await classGridApi.setAudioMute(getTargetIds(), !scopeAnyMuted);
-                        pushToast(!scopeAnyMuted ? 'Đã tắt tiếng loa' : 'Đã bật lại tiếng loa', 'info');
-                      }}
+                      onClick={() =>
+                        void runAction(
+                          () => classGridApi.setAudioMute(getTargetIds(), !scopeAnyMuted),
+                          !scopeAnyMuted ? 'Đã tắt tiếng loa' : 'Đã bật lại tiếng loa',
+                          'info'
+                        )
+                      }
                     >
                       {scopeAnyMuted ? <Volume2 size={13} strokeWidth={1.75} /> : <VolumeX size={13} strokeWidth={1.75} />}
                       <span>{scopeAnyMuted ? t.unmuteAudio : t.muteAudio}</span>
@@ -831,7 +980,7 @@ export const App: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Group 4: Files (preserves selection when switching to Files workspace!) */}
+                {/* Group 4: Files */}
                 <div className="flex flex-col gap-1 pr-3 border-r shrink-0" style={{ borderColor: 'var(--border-subtle)' }}>
                   <span className="text-[10.5px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
                     {t.grpFiles}
@@ -849,9 +998,12 @@ export const App: React.FC = () => {
                       type="button"
                       className={showExamGroups ? 'cg-btn cg-btn-primary' : 'cg-btn'}
                       onClick={async () => {
-                        await classGridApi.splitEvenOddExamGroups();
-                        setShowExamGroups((v) => !v);
-                        pushToast('Đã phân nhóm Đề A (lẻ) / Đề B (chẵn)', 'info');
+                        const res = await runAction(
+                          () => classGridApi.splitEvenOddExamGroups(),
+                          'Đã phân nhóm Đề A (lẻ) / Đề B (chẵn)',
+                          'info'
+                        );
+                        if (res) setShowExamGroups((v) => !v);
                       }}
                     >
                       <Sparkles size={13} strokeWidth={1.75} />
@@ -860,7 +1012,7 @@ export const App: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Group 5: System (Safe Guard confirmed Power actions) */}
+                {/* Group 5: System */}
                 <div className="flex flex-col gap-1 shrink-0">
                   <span className="text-[10.5px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
                     {t.grpSystem}
@@ -869,10 +1021,13 @@ export const App: React.FC = () => {
                     <button
                       type="button"
                       className="cg-btn cg-btn-success-soft"
-                      onClick={async () => {
-                        await classGridApi.wakeOnLan(getTargetIds());
-                        pushToast('Đã gửi Magic Packet Wake-on-LAN', 'success');
-                      }}
+                      onClick={() =>
+                        void runAction(
+                          () => classGridApi.wakeOnLan(getTargetIds()),
+                          'Đã gửi Magic Packet Wake-on-LAN',
+                          'success'
+                        )
+                      }
                     >
                       <Power size={13} strokeWidth={1.75} />
                       <span>WoL</span>
@@ -1040,12 +1195,67 @@ export const App: React.FC = () => {
                 fullScreenBroadcast={broadcastConfig.fullScreenOnStudent}
                 tick={tick}
                 t={t}
+                emptyState={
+                  students.length === 0 ? (
+                    <div className="h-full flex items-center justify-center p-6">
+                      <div
+                        className="w-[540px] max-w-full p-5 rounded-[10px] border flex flex-col gap-3"
+                        style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-strong)' }}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <div className="w-9 h-9 rounded-[8px] bg-[#2563eb]/15 text-[#2563eb] flex items-center justify-center shrink-0">
+                            <Monitor size={18} strokeWidth={1.75} />
+                          </div>
+                          <div>
+                            <h3 className="text-[14px] font-semibold">
+                              Đang chờ máy học sinh kết nối vào phòng {license?.classroomId ?? 'LAB-01'}
+                            </h3>
+                            <p className="text-[12px] text-[var(--text-secondary)]">
+                              Địa chỉ Máy Giáo viên: <span className="font-mono select-text text-[var(--text-primary)]">{primaryLanIp}:49200</span>
+                            </p>
+                          </div>
+                        </div>
+
+                        <div
+                          className="p-2.5 rounded-[6px] border text-[11.5px] font-mono select-text break-all"
+                          style={{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+                        >
+                          {installCmd}
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <button
+                            type="button"
+                            className="cg-btn"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(installCmd).catch(() => {});
+                              pushToast('Đã sao chép lệnh cài Máy Học sinh', 'info');
+                            }}
+                          >
+                            <Copy size={13} strokeWidth={1.75} />
+                            <span>Chép lệnh cài MSI</span>
+                          </button>
+                          <div className="flex items-center gap-2">
+                            <button type="button" className="cg-btn" onClick={() => setDemoMode(true)}>
+                              <Play size={13} strokeWidth={1.75} />
+                              <span>Bật Demo 80 máy</span>
+                            </button>
+                            <button type="button" className="cg-btn cg-btn-primary" onClick={() => setSetupOpen(true)}>
+                              <KeyRound size={13} strokeWidth={1.75} />
+                              <span>Thiết lập & Kích hoạt</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ) : undefined
+                }
                 onSelectChange={(next, inspect) => {
                   setSelectedIds(next);
                   if (inspect !== undefined) setInspectedId(inspect);
                 }}
                 onDoubleClickStudent={(s) => {
-                  classGridApi.openRemoteControl(s.machineId);
+                  void runAction(() => classGridApi.openRemoteControl(s.machineId));
                   setRemoteTarget(s);
                 }}
                 onContextMenuStudent={(e, student) => {
@@ -1057,16 +1267,18 @@ export const App: React.FC = () => {
                   }
                   setContextMenu({ x: e.clientX, y: e.clientY, targetStudent: student, targetIds: ids });
                 }}
-                onWakeStudent={async (id) => {
-                  await classGridApi.wakeOnLan([id]);
-                  pushToast('Đã gửi Magic Packet WoL', 'success');
-                }}
-                onBulkLock={(locked) => handleToggleLockTarget(getTargetIds(), locked)}
-                onBulkBlockNet={(blocked) => handleToggleNetTarget(getTargetIds(), blocked)}
-                onBulkMute={async (muted) => {
+                onWakeStudent={(id) =>
+                  void runAction(() => classGridApi.wakeOnLan([id]), 'Đã gửi Magic Packet WoL', 'success')
+                }
+                onBulkLock={(locked) => void handleToggleLockTarget(getTargetIds(), locked)}
+                onBulkBlockNet={(blocked) => void handleToggleNetTarget(getTargetIds(), blocked)}
+                onBulkMute={(muted) => {
                   const ids = getTargetIds();
-                  await classGridApi.setAudioMute(ids, muted);
-                  pushToast(muted ? `Đã tắt tiếng ${ids.length} máy` : `Đã bật tiếng ${ids.length} máy`, 'info');
+                  void runAction(
+                    () => classGridApi.setAudioMute(ids, muted),
+                    muted ? `Đã tắt tiếng ${ids.length} máy` : `Đã bật tiếng ${ids.length} máy`,
+                    'info'
+                  );
                 }}
                 onBulkSendFile={() => setWorkspace('files')}
                 onBulkMessage={() => setQuickInput({ mode: 'message', ids: getTargetIds() })}
@@ -1079,22 +1291,34 @@ export const App: React.FC = () => {
               presets={presets}
               selectedIds={getTargetIds()}
               onlineCount={counts.online}
-              onApplyPreset={async (presetId) => {
-                await classGridApi.applyPolicyPreset(getTargetIds(), presetId);
-                pushToast(`Đã áp dụng Preset (${presetId})`, 'success');
-              }}
-              onApplyAppPolicy={async (policy) => {
-                await classGridApi.applyAppPolicy(getTargetIds(), policy);
-                pushToast('Đã cập nhật chính sách chặn Ứng dụng (ETW)', 'success');
-              }}
-              onApplyWebPolicy={async (policy) => {
-                await classGridApi.applyWebPolicy(getTargetIds(), policy);
-                pushToast('Đã cập nhật luật lọc Web (WFP / DNS)', 'success');
-              }}
-              onToggleExamHardware={async (usb, clip) => {
-                await classGridApi.setExamHardware(getTargetIds(), usb, clip);
-                pushToast('Đã khóa USB Storage & xóa sạch Clipboard', 'warning');
-              }}
+              onApplyPreset={(presetId) =>
+                void runAction(
+                  () => classGridApi.applyPolicyPreset(getTargetIds(), presetId),
+                  `Đã áp dụng Preset (${presetId})`,
+                  'success'
+                )
+              }
+              onApplyAppPolicy={(policy) =>
+                void runAction(
+                  () => classGridApi.applyAppPolicy(getTargetIds(), policy),
+                  'Đã cập nhật chính sách chặn Ứng dụng (ETW)',
+                  'success'
+                )
+              }
+              onApplyWebPolicy={(policy) =>
+                void runAction(
+                  () => classGridApi.applyWebPolicy(getTargetIds(), policy),
+                  'Đã cập nhật luật lọc Web (WFP / DNS)',
+                  'success'
+                )
+              }
+              onToggleExamHardware={(usb, clip) =>
+                void runAction(
+                  () => classGridApi.setExamHardware(getTargetIds(), usb, clip),
+                  'Đã khóa USB Storage & xóa sạch Clipboard',
+                  'warning'
+                )
+              }
             />
           )}
 
@@ -1104,22 +1328,35 @@ export const App: React.FC = () => {
               selectedIds={getTargetIds()}
               onlineCount={counts.online}
               onDistribute={async (filePath, dir) => {
-                const job = await classGridApi.distributeFile(getTargetIds(), filePath, dir);
-                setTransferJobs((prev) => [job, ...prev]);
-                pushToast(`Bắt đầu gửi P2P: ${job.title}`, 'info');
+                const job = await runAction(() => classGridApi.distributeFile(getTargetIds(), filePath, dir));
+                if (job) {
+                  setTransferJobs((prev) => [job, ...prev]);
+                  pushToast(`Bắt đầu gửi P2P: ${job.title}`, 'info');
+                }
               }}
               onDistributeSplitExam={async (examA, examB) => {
-                const { oddIds, evenIds } = await classGridApi.splitEvenOddExamGroups();
+                const split = await runAction(() => classGridApi.splitEvenOddExamGroups());
+                if (!split) return;
                 setShowExamGroups(true);
-                const jA = await classGridApi.distributeFile(oddIds, examA, '%USERPROFILE%\\Desktop\\DeThi');
-                const jB = await classGridApi.distributeFile(evenIds, examB, '%USERPROFILE%\\Desktop\\DeThi');
-                setTransferJobs((prev) => [jB, jA, ...prev]);
-                pushToast(`Đang phát Đề A (${oddIds.length} máy lẻ) & Đề B (${evenIds.length} máy chẵn)`, 'success');
+                const jA = await runAction(() =>
+                  classGridApi.distributeFile(split.oddIds, examA, '%USERPROFILE%\\Desktop\\DeThi')
+                );
+                const jB = await runAction(() =>
+                  classGridApi.distributeFile(split.evenIds, examB, '%USERPROFILE%\\Desktop\\DeThi')
+                );
+                if (jA && jB) {
+                  setTransferJobs((prev) => [jB, jA, ...prev]);
+                  pushToast(`Đang phát Đề A (${split.oddIds.length} máy lẻ) & Đề B (${split.evenIds.length} máy chẵn)`, 'success');
+                }
               }}
               onCollect={async (sourceDir, exts, saveRoot) => {
-                const job = await classGridApi.collectFiles(getTargetIds(), sourceDir, exts, saveRoot);
-                setTransferJobs((prev) => [job, ...prev]);
-                pushToast(`Đang thu bài (${job.totalMachines} máy, 4 luồng song song)`, 'info');
+                const job = await runAction(() =>
+                  classGridApi.collectFiles(getTargetIds(), sourceDir, exts, saveRoot)
+                );
+                if (job) {
+                  setTransferJobs((prev) => [job, ...prev]);
+                  pushToast(`Đang thu bài (${job.totalMachines} máy, 4 luồng song song)`, 'info');
+                }
               }}
             />
           )}
@@ -1130,14 +1367,19 @@ export const App: React.FC = () => {
               adapters={adapters}
               diagnostic={diagnostic}
               onSelectAdapter={async (id) => {
-                const next = await classGridApi.selectNetworkAdapter(id);
-                setAdapters(next);
-                pushToast('Đã chuyển Card mạng phát Multicast (IP_MULTICAST_IF)', 'success');
+                const next = await runAction(
+                  () => classGridApi.selectNetworkAdapter(id),
+                  'Đã chuyển Card mạng phát Multicast (IP_MULTICAST_IF)',
+                  'success'
+                );
+                if (next) setAdapters(next);
               }}
               onRunDiagnostic={async () => {
-                const res = await classGridApi.runLanDiagnostics();
-                setDiagnostic(res);
-                pushToast(`Hoàn tất chẩn đoán: ${res.gigabitCount} GbE, ${res.flakyMachines.length} cáp lỏng`, 'info');
+                const res = await runAction(() => classGridApi.runLanDiagnostics());
+                if (res) {
+                  setDiagnostic(res);
+                  pushToast(`Hoàn tất chẩn đoán: ${res.gigabitCount} GbE, ${res.flakyMachines.length} cáp lỏng`, 'info');
+                }
               }}
             />
           )}
@@ -1147,10 +1389,12 @@ export const App: React.FC = () => {
               license={license}
               updateInfo={updateInfo}
               onPushOfflineUpdate={async () => {
-                const job = await classGridApi.pushSignedOfflineUpdate([]);
-                setTransferJobs((prev) => [job, ...prev]);
-                setWorkspace('files');
-                pushToast('Đang đẩy bản cập nhật MSI ký số Ed25519 qua P2P', 'success');
+                const job = await runAction(() => classGridApi.pushSignedOfflineUpdate([]));
+                if (job) {
+                  setTransferJobs((prev) => [job, ...prev]);
+                  setWorkspace('files');
+                  pushToast('Đang đẩy bản cập nhật MSI ký số Ed25519 qua P2P', 'success');
+                }
               }}
             />
           )}
@@ -1158,6 +1402,7 @@ export const App: React.FC = () => {
 
         {workspace === 'grid' && inspectedStudent && (
           <InspectorDrawer
+            api={classGridApi}
             student={inspectedStudent}
             telemetry={telemetry}
             tick={tick}
@@ -1165,34 +1410,39 @@ export const App: React.FC = () => {
             t={t}
             onClose={() => setInspectedId(null)}
             onRemoteControl={(s) => {
-              classGridApi.openRemoteControl(s.machineId);
+              void runAction(() => classGridApi.openRemoteControl(s.machineId));
               setRemoteTarget(s);
             }}
             onToggleExhibit={async (s) => {
               if (telemetry.exhibitSourceId === s.machineId) {
-                await classGridApi.stopStudentExhibit();
-                pushToast(`Đã dừng trình chiếu máy ${s.hostname}`, 'info');
+                await runAction(() => classGridApi.stopStudentExhibit(), `Đã dừng trình chiếu máy ${s.hostname}`, 'info');
               } else {
-                await classGridApi.startStudentExhibit(s.machineId, false);
-                pushToast(`Đang chiếu màn hình ${s.hostname} (${s.studentName}) tới cả lớp`, 'success');
+                await runAction(
+                  () => classGridApi.startStudentExhibit(s.machineId, false),
+                  `Đang chiếu màn hình ${s.hostname} (${s.studentName}) tới cả lớp`,
+                  'success'
+                );
               }
             }}
-            onToggleLock={(s) => handleToggleLockTarget([s.machineId], !s.flags.isLocked)}
-            onToggleNet={(s) => handleToggleNetTarget([s.machineId], !s.flags.isInternetBlocked)}
-            onToggleUsb={async (s) => {
-              await classGridApi.setExamHardware([s.machineId], !s.flags.isUsbStorageBlocked, false);
-              pushToast(!s.flags.isUsbStorageBlocked ? `Đã khóa USB ${s.hostname}` : `Đã mở USB ${s.hostname}`, 'info');
-            }}
-            onToggleMute={(s) => classGridApi.setAudioMute([s.machineId], !s.flags.isAudioMuted)}
-            onLowerHand={async (s) => {
-              await classGridApi.clearHandRaise([s.machineId]);
-              pushToast(`Đã xác nhận hỗ trợ ${s.hostname}`, 'success');
-            }}
+            onToggleLock={(s) => void handleToggleLockTarget([s.machineId], !s.flags.isLocked)}
+            onToggleNet={(s) => void handleToggleNetTarget([s.machineId], !s.flags.isInternetBlocked)}
+            onToggleUsb={(s) =>
+              void runAction(
+                () => classGridApi.setExamHardware([s.machineId], !s.flags.isUsbStorageBlocked, false),
+                !s.flags.isUsbStorageBlocked ? `Đã khóa USB ${s.hostname}` : `Đã mở USB ${s.hostname}`,
+                'info'
+              )
+            }
+            onToggleMute={(s) =>
+              void runAction(() => classGridApi.setAudioMute([s.machineId], !s.flags.isAudioMuted))
+            }
+            onLowerHand={(s) =>
+              void runAction(() => classGridApi.clearHandRaise([s.machineId]), `Đã xác nhận hỗ trợ ${s.hostname}`, 'success')
+            }
             onOpenLaunch={(s) => setQuickInput({ mode: 'launch', ids: [s.machineId] })}
-            onWake={async (s) => {
-              await classGridApi.wakeOnLan([s.machineId]);
-              pushToast(`Đã gửi WoL tới ${s.hostname}`, 'success');
-            }}
+            onWake={(s) =>
+              void runAction(() => classGridApi.wakeOnLan([s.machineId]), `Đã gửi WoL tới ${s.hostname}`, 'success')
+            }
           />
         )}
       </div>
@@ -1231,7 +1481,7 @@ export const App: React.FC = () => {
           </span>
           <span className="opacity-30 hidden md:inline">|</span>
           <span className="hidden md:inline text-[var(--text-muted)]">
-            {isNativeDesktop ? 'Tauri v2 Native (DPAPI + Noise)' : 'Commercial Preview (EduClean Pro)'}
+            {demoMode ? 'Demo 80 máy (Giả lập)' : 'Tauri v2 Native (LAN + DPAPI)'}
           </span>
         </div>
 
@@ -1266,9 +1516,12 @@ export const App: React.FC = () => {
       <FirstRunSetupModal
         open={setupOpen}
         license={license}
-        onSave={(payload) => {
-          setLicense((prev) => (prev ? { ...prev, classroomId: payload.classroomId } : prev));
-          pushToast(`Đã lưu cấu hình phòng ${payload.classroomId} (mã hóa DPAPI)`, 'success');
+        onSave={async (payload) => {
+          const targetApi = nativeTauriApi ?? classGridApi;
+          const updated = await targetApi.saveCommercialSetup(payload);
+          setLicense(updated);
+          if (updated.valid) setDemoMode(false);
+          pushToast(`Đã lưu cấu hình phòng ${updated.classroomId} (mã hóa Windows DPAPI)`, 'success');
         }}
         onClose={() => setSetupOpen(false)}
       />
@@ -1283,52 +1536,47 @@ export const App: React.FC = () => {
           setSelectedIds(new Set([s.machineId]));
           setInspectedId(s.machineId);
         }}
-        onToggleBroadcast={handleToggleBroadcast}
-        onLockAll={() => handleToggleLockTarget(getTargetIds(), true)}
-        onUnlockAll={() => handleToggleLockTarget([], false)}
+        onToggleBroadcast={() => void handleToggleBroadcast()}
+        onLockAll={() => void handleToggleLockTarget(getTargetIds(), true)}
+        onUnlockAll={() => void handleToggleLockTarget([], false)}
         onOpenExamConfirm={handleExamModeConfirm}
         onOpenAttendance={() => setAttendanceOpen(true)}
         onOpenPoll={() => setPollOpen(true)}
         onSplitExamGroups={async () => {
-          await classGridApi.splitEvenOddExamGroups();
-          setShowExamGroups(true);
-          setWorkspace('grid');
-          pushToast('Đã chia nhóm Đề A (lẻ) / Đề B (chẵn)', 'success');
+          const res = await runAction(() => classGridApi.splitEvenOddExamGroups(), 'Đã chia nhóm Đề A (lẻ) / Đề B (chẵn)', 'success');
+          if (res) {
+            setShowExamGroups(true);
+            setWorkspace('grid');
+          }
         }}
         onOpenFiles={() => setWorkspace('files')}
         onOpenLaunch={() => setQuickInput({ mode: 'launch', ids: getTargetIds() })}
-        onMuteAll={async () => {
-          await classGridApi.setAudioMute([], true);
-          pushToast('Đã tắt tiếng loa toàn phòng máy', 'info');
-        }}
-        onWakeAll={async () => {
-          await classGridApi.wakeOnLan([]);
-          pushToast('Đã gửi WoL tới các máy Offline', 'success');
-        }}
+        onMuteAll={() => void runAction(() => classGridApi.setAudioMute([], true), 'Đã tắt tiếng loa toàn phòng máy', 'info')}
+        onWakeAll={() => void runAction(() => classGridApi.wakeOnLan([]), 'Đã gửi WoL tới các máy Offline', 'success')}
       />
 
       <ContextMenu
         menu={contextMenu}
         onClose={() => setContextMenu(null)}
         onRemoteControl={(s) => {
-          classGridApi.openRemoteControl(s.machineId);
+          void runAction(() => classGridApi.openRemoteControl(s.machineId));
           setRemoteTarget(s);
         }}
         onInspect={(s) => setInspectedId(s.machineId)}
-        onExhibit={async (s) => {
-          await classGridApi.startStudentExhibit(s.machineId, false);
-          pushToast(`Đang chiếu màn hình ${s.hostname} tới toàn lớp`, 'success');
-        }}
-        onToggleLock={(ids, locked) => handleToggleLockTarget(ids, locked)}
-        onToggleNet={(ids, blocked) => handleToggleNetTarget(ids, blocked)}
-        onToggleMute={(ids, muted) => classGridApi.setAudioMute(ids, muted)}
+        onExhibit={(s) =>
+          void runAction(
+            () => classGridApi.startStudentExhibit(s.machineId, false),
+            `Đang chiếu màn hình ${s.hostname} tới toàn lớp`,
+            'success'
+          )
+        }
+        onToggleLock={(ids, locked) => void handleToggleLockTarget(ids, locked)}
+        onToggleNet={(ids, blocked) => void handleToggleNetTarget(ids, blocked)}
+        onToggleMute={(ids, muted) => void runAction(() => classGridApi.setAudioMute(ids, muted))}
         onSendFile={() => setWorkspace('files')}
         onSendMessage={(ids) => setQuickInput({ mode: 'message', ids })}
         onLaunchApp={(ids) => setQuickInput({ mode: 'launch', ids })}
-        onWake={async (ids) => {
-          await classGridApi.wakeOnLan(ids);
-          pushToast(`Đã gửi WoL tới ${ids.length} máy`, 'success');
-        }}
+        onWake={(ids) => void runAction(() => classGridApi.wakeOnLan(ids), `Đã gửi WoL tới ${ids.length} máy`, 'success')}
         onRestart={(ids) => handlePowerConfirm(ids, 'restart')}
         onShutdown={(ids) => handlePowerConfirm(ids, 'shutdown')}
       />
@@ -1339,14 +1587,8 @@ export const App: React.FC = () => {
         config={broadcastConfig}
         isBroadcasting={isBroadcasting}
         onChange={setBroadcastConfig}
-        onStart={async () => {
-          await classGridApi.startBroadcast(broadcastConfig);
-          pushToast('Đã bắt đầu trình chiếu màn hình', 'success');
-        }}
-        onStop={async () => {
-          await classGridApi.stopBroadcast();
-          pushToast('Đã dừng trình chiếu', 'info');
-        }}
+        onStart={() => void runAction(() => classGridApi.startBroadcast(broadcastConfig), 'Đã bắt đầu trình chiếu màn hình', 'success')}
+        onStop={() => void runAction(() => classGridApi.stopBroadcast(), 'Đã dừng trình chiếu', 'info')}
         onClose={() => setBroadcastModalOpen(false)}
       />
 
@@ -1355,9 +1597,11 @@ export const App: React.FC = () => {
         records={attendance}
         totalCount={students.length}
         onStartSession={async (title) => {
-          const recs = await classGridApi.startAttendanceSession(title, true);
-          setAttendance(recs);
-          pushToast(`Đã mở phiên điểm danh (${recs.length}/${students.length} máy đã ký tên)`, 'success');
+          const recs = await runAction(() => classGridApi.startAttendanceSession(title, true));
+          if (recs) {
+            setAttendance(recs);
+            pushToast(`Đã mở phiên điểm danh (${recs.length}/${students.length} máy)`, 'success');
+          }
         }}
         onClose={() => setAttendanceOpen(false)}
       />
@@ -1366,8 +1610,8 @@ export const App: React.FC = () => {
         open={pollOpen}
         poll={activePoll}
         onLaunch={async (q, opts) => {
-          await classGridApi.launchQuickPoll(q, opts);
-          pushToast('Đã phát câu hỏi khảo sát tới lớp', 'info');
+          const poll = await runAction(() => classGridApi.launchQuickPoll(q, opts), 'Đã phát câu hỏi khảo sát tới lớp', 'info');
+          if (poll) setActivePoll(poll);
         }}
         onClose={() => setPollOpen(false)}
       />
@@ -1378,11 +1622,17 @@ export const App: React.FC = () => {
         onSubmit={async (val, extra) => {
           if (!quickInput) return;
           if (quickInput.mode === 'launch') {
-            await classGridApi.launchRemote(quickInput.ids, val, extra ?? 'interactive');
-            pushToast(`Đã mở "${val}" trên ${quickInput.ids.length || counts.online} máy`, 'success');
+            await runAction(
+              () => classGridApi.launchRemote(quickInput.ids, val, extra ?? 'interactive'),
+              `Đã mở "${val}" trên ${quickInput.ids.length || counts.online} máy`,
+              'success'
+            );
           } else {
-            await classGridApi.sendMessage(quickInput.ids, val);
-            pushToast(`Đã gửi thông báo tới ${quickInput.ids.length || counts.online} máy`, 'success');
+            await runAction(
+              () => classGridApi.sendMessage(quickInput.ids, val),
+              `Đã gửi thông báo tới ${quickInput.ids.length || counts.online} máy`,
+              'success'
+            );
           }
         }}
         onClose={() => setQuickInput(null)}
@@ -1392,17 +1642,20 @@ export const App: React.FC = () => {
         student={remoteTarget}
         telemetry={telemetry}
         tick={tick}
-        onSendCtrlAltDel={async (id) => {
-          await classGridApi.sendCtrlAltDel(id);
-          pushToast('Đã gửi tổ hợp phím SAS (Ctrl+Alt+Del) qua Service Session 0', 'info');
-        }}
+        onSendCtrlAltDel={(id) =>
+          void runAction(
+            () => classGridApi.sendCtrlAltDel(id),
+            'Đã gửi tổ hợp phím SAS (Ctrl+Alt+Del) qua Service Session 0',
+            'info'
+          )
+        }
         onClose={() => setRemoteTarget(null)}
       />
 
       <SafeConfirmModal dialog={confirmDialog} onClose={() => setConfirmDialog(null)} />
 
       {toasts.length > 0 && (
-        <div className="fixed top-12 right-3 z-50 flex flex-col gap-1.5 pointer-events-none">
+        <div className="fixed top-12 right-3 z-50 flex flex-col gap-1.5 pointer-events-none max-w-[420px]">
           {toasts.map((toast) => (
             <div
               key={toast.id}
@@ -1419,20 +1672,21 @@ export const App: React.FC = () => {
                         : 'var(--border-strong)',
               }}
             >
-              <CheckCircle2
-                size={13}
-                strokeWidth={1.75}
-                style={{
-                  color:
-                    toast.tone === 'danger'
-                      ? 'var(--danger)'
-                      : toast.tone === 'warning'
-                        ? 'var(--warning)'
-                        : toast.tone === 'success'
-                          ? 'var(--success)'
-                          : 'var(--accent)',
-                }}
-              />
+              {toast.tone === 'danger' || toast.tone === 'warning' ? (
+                <AlertTriangle
+                  size={13}
+                  strokeWidth={1.75}
+                  className="shrink-0"
+                  style={{ color: toast.tone === 'danger' ? 'var(--danger)' : 'var(--warning)' }}
+                />
+              ) : (
+                <CheckCircle2
+                  size={13}
+                  strokeWidth={1.75}
+                  className="shrink-0"
+                  style={{ color: toast.tone === 'success' ? 'var(--success)' : 'var(--accent)' }}
+                />
+              )}
               <span>{toast.text}</span>
             </div>
           ))}

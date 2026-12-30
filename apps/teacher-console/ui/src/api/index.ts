@@ -4,13 +4,15 @@ import { isTauriDesktopRuntime, TauriClassGridAdapter } from './tauriAdapter';
 
 export * from './bridge';
 export * from './types';
-export { isTauriDesktopRuntime };
+export { isTauriDesktopRuntime, mockApi as demoClassGridApi };
+
+export const nativeTauriApi: IClassGridBridge | null = isTauriDesktopRuntime()
+  ? new TauriClassGridAdapter()
+  : null;
 
 /**
- * Unified commercial runtime bridge:
+ * Default runtime bridge:
  * - Inside Tauri v2 Windows Desktop App -> invokes real Rust `TeacherController`.
  * - In standalone browser preview -> seamlessly falls back to `MockClassGridAdapter`.
  */
-export const activeClassGridApi: IClassGridBridge = isTauriDesktopRuntime()
-  ? new TauriClassGridAdapter()
-  : mockApi;
+export const activeClassGridApi: IClassGridBridge = nativeTauriApi ?? mockApi;

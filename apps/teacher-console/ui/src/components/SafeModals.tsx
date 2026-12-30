@@ -461,10 +461,16 @@ export const QuickInputModal: React.FC<{
   onSubmit: (value: string, extra?: 'interactive' | 'silent_system') => void;
   onClose: () => void;
 }> = ({ mode, targetCount, onSubmit, onClose }) => {
-  const [val, setVal] = useState(
-    mode === 'launch' ? 'https://lms.school.edu.vn/thi-giua-ky' : 'Các em lưu bài vào Desktop\\BaiNop trước khi nộp bài nhé!'
-  );
+  const [val, setVal] = useState('');
   const [execMode, setExecMode] = useState<'interactive' | 'silent_system'>('interactive');
+
+  React.useEffect(() => {
+    if (mode === 'launch') {
+      setVal('https://lms.school.edu.vn/thi-giua-ky');
+    } else if (mode === 'message') {
+      setVal('Các em lưu bài vào Desktop\\BaiNop trước khi nộp bài nhé!');
+    }
+  }, [mode]);
 
   if (!mode) return null;
   const isLaunch = mode === 'launch';

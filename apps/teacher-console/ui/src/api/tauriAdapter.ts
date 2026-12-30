@@ -143,6 +143,17 @@ export class TauriClassGridAdapter implements IClassGridBridge {
   pushSignedOfflineUpdate = (machineIds: string[]) =>
     tauriInvoke<FileTransferJob>('push_signed_offline_update', { machineIds });
 
+  windowMinimize = () => tauriInvoke<void>('window_minimize');
+  windowToggleMaximize = () => tauriInvoke<boolean>('window_toggle_maximize');
+  windowClose = () => tauriInvoke<void>('window_close');
+  windowStartDragging = () => tauriInvoke<void>('window_start_dragging');
+  saveCommercialSetup = (payload: {
+    classroomId: string;
+    classroomPassphrase: string;
+    uninstallPassword: string;
+    licenseToken: string;
+  }) => tauriInvoke<LicenseStatus>('save_commercial_setup', { payload });
+
   onStudentsUpdated = (cb: (s: StudentNode[]) => void) =>
     tauriListen<StudentNode[]>('classgrid://students-updated', cb);
   onThumbnailFrame = (cb: (f: ThumbnailFrameEvent) => void) =>

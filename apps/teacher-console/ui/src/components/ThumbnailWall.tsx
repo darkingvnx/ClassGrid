@@ -42,6 +42,7 @@ interface ThumbnailWallProps {
   onBulkMute: (muted: boolean) => void;
   onBulkSendFile: () => void;
   onBulkMessage: () => void;
+  emptyState?: React.ReactNode;
 }
 
 interface MarqueeRect {
@@ -71,6 +72,7 @@ export const ThumbnailWall: React.FC<ThumbnailWallProps> = ({
   onBulkMute,
   onBulkSendFile,
   onBulkMessage,
+  emptyState,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const lastClickedIdxRef = useRef<number | null>(null);
@@ -420,13 +422,14 @@ export const ThumbnailWall: React.FC<ThumbnailWallProps> = ({
         </div>
       )}
 
-      {/* Empty filter state */}
-      {students.length === 0 && (
-        <div className="h-full flex flex-col items-center justify-center gap-1 text-[var(--text-secondary)]">
-          <MonitorOff size={24} strokeWidth={1.5} className="text-[var(--text-muted)]" />
-          <span className="text-[13px] font-medium">Không có máy nào khớp bộ lọc hiện tại</span>
-        </div>
-      )}
+      {/* Empty filter / first-run onboarding state */}
+      {students.length === 0 &&
+        (emptyState ?? (
+          <div className="h-full flex flex-col items-center justify-center gap-1 text-[var(--text-secondary)]">
+            <MonitorOff size={24} strokeWidth={1.5} className="text-[var(--text-muted)]" />
+            <span className="text-[13px] font-medium">Không có máy nào khớp bộ lọc hiện tại</span>
+          </div>
+        ))}
 
       {/* Marquee Drag Selection Box (rgba(59,130,246,0.15) + 1px solid #3B82F6) */}
       {marquee &&

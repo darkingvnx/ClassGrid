@@ -8,14 +8,19 @@ use classgrid_classroom::persistence::default_classroom_presets;
 use classgrid_license::{embedded_vendor_verifying_key, now_unix_secs};
 use classgrid_net::nic_selector::{is_virtual_adapter, select_best_lan_adapter, NetworkAdapterInfo};
 use classgrid_proto::control::{AppPolicy, AppRuleMatcher, BroadcastViewerMode, NetPolicy};
-use classgrid_sys::dpapi_store::{default_secret_store_path, load_secret_config};
+use classgrid_sys::dpapi_store::{
+    default_secret_store_path, load_secret_config, save_secret_config,
+    validate_commercial_passphrase, ClassroomSecretConfig,
+};
+use classgrid_sys::self_protect::hash_uninstall_password;
 use classgrid_teacher::{TeacherCommand, TeacherConfig, TeacherController, TeacherEvent};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, State, WebviewWindow};
 use tokio::sync::RwLock;
 
 struct AppState {
     controller: RwLock<Option<TeacherController>>,
+    classroom_id: RwLock<String>,
     broadcast_active: RwLock<bool>,
     exhibit_source: RwLock<Option<String>>,
     recording_active: RwLock<bool>,
@@ -52,6 +57,18 @@ struct BroadcastConfigDto {
     include_audio: Option<bool>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CommercialSetupDto {
+    classroom_id: String,
+    #[serde(default)]
+    classroom_passphrase: String,
+    #[serde(default)]
+    uninstall_password: String,
+    #[serde(default)]
+    license_token: String,
+}
+
 fn default_true() -> bool {
     true
 }
@@ -74,6 +91,35 @@ struct TelemetryDto {
     audio_broadcast_active: bool,
 }
 
+/// Writable per-user Teacher data directory (works cleanly without UAC Admin rights).
+fn teacher_data_dir() -> PathBuf {
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        PathBuf::from(local).join("ClassGrid")
+    } else {
+        std::env::temp_dir().join("ClassGrid")
+    }
+}
+
+fn teacher_secret_store_path() -> PathBuf {
+    let user_path = teacher_data_dir().join("secrets.dpapi");
+    if user_path.exists() {
+        return user_path;
+    }
+    let machine_path = default_secret_store_path();
+    if machine_path.exists() {
+        return machine_path;
+    }
+    user_path
+}
+
+fn teacher_submissions_dir() -> PathBuf {
+    if let Ok(profile) = std::env::var("USERPROFILE") {
+        PathBuf::from(profile).join("Documents").join("ClassGrid_Submissions")
+    } else {
+        teacher_data_dir().join("Submissions")
+    }
+}
+
 fn detect_local_lan_adapters() -> Vec<NetworkAdapterInfo> {
     let local_ip = UdpSocket::bind("0.0.0.0:0")
         .and_then(|s| {
@@ -89,7 +135,7 @@ fn detect_local_lan_adapters() -> Vec<NetworkAdapterInfo> {
 
     vec![NetworkAdapterInfo {
         name: "Ethernet (Primary Physical LAN)".into(),
-        description: "Auto-selected Physical LAN Adapter (IP_MULTICAST_IF)".into(),
+        description: "Card mạng LAN vật lý tự động chọn (IP_MULTICAST_IF)".into(),
         ipv4: local_ip,
         subnet_mask: Ipv4Addr::new(255, 255, 255, 0),
         is_up: true,
@@ -103,7 +149,152 @@ async fn get_ctrl(state: &State<'_, Arc<AppState>>) -> Result<TeacherController,
         .read()
         .await
         .clone()
-        .ok_or_else(|| "TeacherController chưa được khởi động (vui lòng kích hoạt License)".into())
+        .ok_or_else(|| {
+            "Máy chủ phòng học chưa kích hoạt bản quyền (.cglic). Bấm biểu tượng Chìa khóa để thiết lập hoặc bật Chế độ Demo 80 máy.".into()
+        })
+}
+
+async fn build_students_json(ctrl: &TeacherController) -> serde_json::Value {
+    let snaps = ctrl.roster_snapshots().await;
+    let items: Vec<serde_json::Value> = snaps
+        .into_iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let mac_str = format!(
+                "{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
+                s.mac[0], s.mac[1], s.mac[2], s.mac[3], s.mac[4], s.mac[5]
+            );
+            let row = i / 10;
+            let col = i % 10;
+            serde_json::json!({
+                "machineId": s.machine_id,
+                "seatIndex": i + 1,
+                "hostname": s.computer_name,
+                "studentName": s.student_name.unwrap_or_else(|| "Học sinh".into()),
+                "studentCode": format!("HS{:04}", 1101 + i),
+                "ip": s.ip,
+                "mac": mac_str,
+                "state": if s.online { "online" } else { "offline" },
+                "relayRole": "leaf",
+                "flags": {
+                    "isLocked": s.locked,
+                    "isInternetBlocked": s.internet_blocked,
+                    "isWebFiltered": s.internet_blocked,
+                    "isAppBlocked": s.app_blocked,
+                    "isHandRaised": false,
+                    "isExamMode": false,
+                    "isAudioMuted": s.audio_muted,
+                    "isUsbStorageBlocked": false
+                },
+                "telemetry": {
+                    "cpuPercent": 5.0,
+                    "ramUsedMb": 14,
+                    "ramTotalMb": 8192,
+                    "rttMs": 2,
+                    "packetLossPct": 0.0,
+                    "linkSpeedMbps": if s.nic_speed_mbps >= 1000 { 1000 } else { 100 },
+                    "diskFreeGb": 120,
+                    "diskTotalGb": 256
+                },
+                "lastSeenAt": now_unix_secs() * 1000,
+                "recentLogs": [],
+                "activeWindowTitle": "Desktop — Windows",
+                "seatCoord": { "row": row, "col": col, "x": 0.05 + (col as f64) * 0.09, "y": 0.08 + (row as f64) * 0.11 }
+            })
+        })
+        .collect();
+    serde_json::Value::Array(items)
+}
+
+async fn emit_roster(app: &AppHandle, ctrl: &TeacherController) {
+    let students = build_students_json(ctrl).await;
+    let _ = app.emit("classgrid://students-updated", students);
+}
+
+// ============================================================================
+// 0. NATIVE WINDOWS 11 FRAMELESS WINDOW CONTROLS & DPAPI SETUP
+// ============================================================================
+
+#[tauri::command]
+async fn window_minimize(window: WebviewWindow) -> Result<(), String> {
+    window.minimize().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn window_toggle_maximize(window: WebviewWindow) -> Result<bool, String> {
+    let is_max = window.is_maximized().map_err(|e| e.to_string())?;
+    if is_max {
+        window.unmaximize().map_err(|e| e.to_string())?;
+        Ok(false)
+    } else {
+        window.maximize().map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+async fn window_close(window: WebviewWindow) -> Result<(), String> {
+    window.close().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn window_start_dragging(window: WebviewWindow) -> Result<(), String> {
+    window.start_dragging().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn save_commercial_setup(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    payload: CommercialSetupDto,
+) -> Result<serde_json::Value, String> {
+    let store_path = teacher_data_dir().join("secrets.dpapi");
+    let mut cfg = load_secret_config(&teacher_secret_store_path())
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+
+    if !payload.classroom_id.trim().is_empty() {
+        cfg.classroom_id = payload.classroom_id.trim().to_uppercase();
+    }
+    if !payload.classroom_passphrase.trim().is_empty() {
+        validate_commercial_passphrase(payload.classroom_passphrase.trim())?;
+        cfg.classroom_passphrase = payload.classroom_passphrase.trim().to_string();
+    }
+    if !payload.uninstall_password.trim().is_empty() {
+        let hash = hash_uninstall_password(payload.uninstall_password.trim())
+            .map_err(|e| format!("Argon2id hash lỗi: {e}"))?;
+        cfg.uninstall_argon2_hash = Some(hash);
+    }
+    if !payload.license_token.trim().is_empty() {
+        cfg.license_token = Some(payload.license_token.trim().to_string());
+    }
+
+    save_secret_config(&store_path, &cfg)?;
+    *state.classroom_id.write().await = cfg.classroom_id.clone();
+
+    // If a license token & passphrase exist, immediately verify and start TeacherController!
+    if let (Some(lic_token), false) = (cfg.license_token.clone(), cfg.classroom_passphrase.is_empty()) {
+        let ctrl = TeacherController::start(TeacherConfig {
+            bind_addr: "0.0.0.0:49200".parse().expect("valid bind addr"),
+            classroom_id: cfg.classroom_id.clone(),
+            classroom_passphrase: cfg.classroom_passphrase.clone(),
+            license_token: lic_token,
+            vendor_public_key: embedded_vendor_verifying_key(),
+            submissions_dir: teacher_submissions_dir(),
+            data_store_path: teacher_data_dir().join("lab_state.json"),
+            lan_broadcast_ip: Ipv4Addr::BROADCAST,
+            auto_broadcast_fps: None,
+        })
+        .await
+        .map_err(|e| format!("Xác thực License hoặc mở cổng LAN 49200 thất bại: {e}"))?;
+
+        *state.controller.write().await = Some(ctrl.clone());
+        spawn_event_bridge(app.clone(), ctrl.clone());
+        emit_roster(&app, &ctrl).await;
+    }
+
+    get_license_status(state).await
 }
 
 // ============================================================================
@@ -113,55 +304,7 @@ async fn get_ctrl(state: &State<'_, Arc<AppState>>) -> Result<TeacherController,
 #[tauri::command]
 async fn get_initial_students(state: State<'_, Arc<AppState>>) -> Result<serde_json::Value, String> {
     if let Ok(ctrl) = get_ctrl(&state).await {
-        let snaps = ctrl.roster_snapshots().await;
-        let items: Vec<serde_json::Value> = snaps
-            .into_iter()
-            .enumerate()
-            .map(|(i, s)| {
-                let mac_str = format!(
-                    "{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
-                    s.mac[0], s.mac[1], s.mac[2], s.mac[3], s.mac[4], s.mac[5]
-                );
-                let row = i / 10;
-                let col = i % 10;
-                serde_json::json!({
-                    "machineId": s.machine_id,
-                    "seatIndex": i + 1,
-                    "hostname": s.computer_name,
-                    "studentName": s.student_name.unwrap_or_else(|| "Học sinh".into()),
-                    "studentCode": format!("HS{:04}", 1101 + i),
-                    "ip": s.ip,
-                    "mac": mac_str,
-                    "state": if s.online { "online" } else { "offline" },
-                    "relayRole": "leaf",
-                    "flags": {
-                        "isLocked": s.locked,
-                        "isInternetBlocked": s.internet_blocked,
-                        "isWebFiltered": s.internet_blocked,
-                        "isAppBlocked": s.app_blocked,
-                        "isHandRaised": false,
-                        "isExamMode": false,
-                        "isAudioMuted": s.audio_muted,
-                        "isUsbStorageBlocked": false
-                    },
-                    "telemetry": {
-                        "cpuPercent": 5.0,
-                        "ramUsedMb": 14,
-                        "ramTotalMb": 8192,
-                        "rttMs": 2,
-                        "packetLossPct": 0.0,
-                        "linkSpeedMbps": if s.nic_speed_mbps >= 1000 { 1000 } else { 100 },
-                        "diskFreeGb": 120,
-                        "diskTotalGb": 256
-                    },
-                    "lastSeenAt": now_unix_secs() * 1000,
-                    "recentLogs": [],
-                    "activeWindowTitle": "Desktop — Windows",
-                    "seatCoord": { "row": row, "col": col, "x": 0.05 + (col as f64) * 0.09, "y": 0.08 + (row as f64) * 0.11 }
-                })
-            })
-            .collect();
-        return Ok(serde_json::Value::Array(items));
+        return Ok(build_students_json(&ctrl).await);
     }
     Ok(serde_json::json!([]))
 }
@@ -175,6 +318,7 @@ async fn get_monitors() -> Result<serde_json::Value, String> {
 
 #[tauri::command]
 async fn get_license_status(state: State<'_, Arc<AppState>>) -> Result<serde_json::Value, String> {
+    let room = state.classroom_id.read().await.clone();
     if let Ok(ctrl) = get_ctrl(&state).await {
         let tel = ctrl.telemetry().await;
         return Ok(serde_json::json!({
@@ -187,21 +331,21 @@ async fn get_license_status(state: State<'_, Arc<AppState>>) -> Result<serde_jso
             "expiresAt": 0,
             "hwidMatchScore": "3/3",
             "features": ["broadcast", "student_exhibit", "audio_opus", "remote_ctrl", "web_filter", "app_block", "file_p2p", "offline_updater"],
-            "classroomId": "LAB-01",
+            "classroomId": room,
             "rollbackSafeActive": true
         }));
     }
     Ok(serde_json::json!({
         "valid": false,
         "licId": "UNACTIVATED",
-        "org": "Chưa kích hoạt bản quyền — Bấm biểu tượng Chìa khóa để thiết lập",
+        "org": "Chưa kích hoạt bản quyền (.cglic)",
         "edition": "PRO",
         "maxSeats": 80,
         "activeSeats": 0,
         "expiresAt": 0,
         "hwidMatchScore": "3/3",
         "features": [],
-        "classroomId": "LAB-01",
+        "classroomId": room,
         "rollbackSafeActive": true
     }))
 }
@@ -343,6 +487,7 @@ async fn start_broadcast(
     state: State<'_, Arc<AppState>>,
     config: BroadcastConfigDto,
 ) -> Result<(), String> {
+    let ctrl = get_ctrl(&state).await?;
     *state.broadcast_active.write().await = true;
     *state.exhibit_source.write().await = None;
     *state.audio_active.write().await = config.include_audio.unwrap_or(false);
@@ -355,15 +500,12 @@ async fn start_broadcast(
             height: 360,
         }
     };
-    if let Ok(ctrl) = get_ctrl(&state).await {
-        let _ = ctrl
-            .execute(TeacherCommand::SetBroadcast {
-                active: true,
-                viewer_mode,
-            })
-            .await;
-    }
-    Ok(())
+    ctrl.execute(TeacherCommand::SetBroadcast {
+        active: true,
+        viewer_mode,
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -388,17 +530,15 @@ async fn start_student_exhibit(
     machine_id: String,
     include_audio: bool,
 ) -> Result<(), String> {
+    let ctrl = get_ctrl(&state).await?;
     *state.exhibit_source.write().await = Some(machine_id.clone());
     *state.audio_active.write().await = include_audio;
-    if let Ok(ctrl) = get_ctrl(&state).await {
-        let _ = ctrl
-            .execute(TeacherCommand::StartStudentExhibit {
-                source_machine_id: machine_id,
-                include_audio,
-            })
-            .await;
-    }
-    Ok(())
+    ctrl.execute(TeacherCommand::StartStudentExhibit {
+        source_machine_id: machine_id,
+        include_audio,
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -413,6 +553,7 @@ async fn stop_student_exhibit(state: State<'_, Arc<AppState>>) -> Result<(), Str
 
 #[tauri::command]
 async fn set_audio_mute(
+    app: AppHandle,
     state: State<'_, Arc<AppState>>,
     machine_ids: Vec<String>,
     muted: bool,
@@ -420,7 +561,9 @@ async fn set_audio_mute(
     let ctrl = get_ctrl(&state).await?;
     ctrl.execute(TeacherCommand::SetAudioMute { machine_ids, muted })
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    emit_roster(&app, &ctrl).await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -435,6 +578,7 @@ async fn toggle_recording(state: State<'_, Arc<AppState>>, active: bool) -> Resu
 
 #[tauri::command]
 async fn set_lock_state(
+    app: AppHandle,
     state: State<'_, Arc<AppState>>,
     machine_ids: Vec<String>,
     locked: bool,
@@ -448,7 +592,9 @@ async fn set_lock_state(
         failsafe_timeout_secs: fail_safe_sec.unwrap_or(300),
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    emit_roster(&app, &ctrl).await;
+    Ok(())
 }
 
 #[tauri::command]
@@ -463,6 +609,7 @@ async fn send_ctrl_alt_del(_machine_id: String) -> Result<(), String> {
 
 #[tauri::command]
 async fn clear_hand_raise(
+    app: AppHandle,
     state: State<'_, Arc<AppState>>,
     machine_ids: Vec<String>,
 ) -> Result<(), String> {
@@ -472,6 +619,7 @@ async fn clear_hand_raise(
             .execute(TeacherCommand::ResolveHand { machine_id: id })
             .await;
     }
+    emit_roster(&app, &ctrl).await;
     Ok(())
 }
 
@@ -481,6 +629,7 @@ async fn clear_hand_raise(
 
 #[tauri::command]
 async fn apply_app_policy(
+    app: AppHandle,
     state: State<'_, Arc<AppState>>,
     machine_ids: Vec<String>,
     policy: AppPolicyDto,
@@ -502,11 +651,14 @@ async fn apply_app_policy(
         },
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    emit_roster(&app, &ctrl).await;
+    Ok(())
 }
 
 #[tauri::command]
 async fn apply_web_policy(
+    app: AppHandle,
     state: State<'_, Arc<AppState>>,
     machine_ids: Vec<String>,
     policy: WebPolicyDto,
@@ -521,11 +673,14 @@ async fn apply_web_policy(
         },
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    emit_roster(&app, &ctrl).await;
+    Ok(())
 }
 
 #[tauri::command]
 async fn set_exam_mode(
+    app: AppHandle,
     state: State<'_, Arc<AppState>>,
     _machine_ids: Vec<String>,
     enabled: bool,
@@ -533,11 +688,14 @@ async fn set_exam_mode(
     let ctrl = get_ctrl(&state).await?;
     ctrl.execute(TeacherCommand::SetExamMode { enabled })
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    emit_roster(&app, &ctrl).await;
+    Ok(())
 }
 
 #[tauri::command]
 async fn apply_policy_preset(
+    app: AppHandle,
     state: State<'_, Arc<AppState>>,
     machine_ids: Vec<String>,
     preset_id: String,
@@ -548,11 +706,14 @@ async fn apply_policy_preset(
         preset_id,
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    emit_roster(&app, &ctrl).await;
+    Ok(())
 }
 
 #[tauri::command]
 async fn set_exam_hardware(
+    app: AppHandle,
     state: State<'_, Arc<AppState>>,
     _machine_ids: Vec<String>,
     block_usb_storage: bool,
@@ -563,7 +724,9 @@ async fn set_exam_hardware(
         enabled: block_usb_storage,
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    emit_roster(&app, &ctrl).await;
+    Ok(())
 }
 
 // ============================================================================
@@ -591,11 +754,9 @@ async fn start_attendance_session(
 async fn split_even_odd_exam_groups(
     state: State<'_, Arc<AppState>>,
 ) -> Result<serde_json::Value, String> {
-    if let Ok(ctrl) = get_ctrl(&state).await {
-        let (odd_ids, even_ids) = ctrl.split_even_odd_exam_groups().await;
-        return Ok(serde_json::json!({ "oddIds": odd_ids, "evenIds": even_ids }));
-    }
-    Ok(serde_json::json!({ "oddIds": [], "evenIds": [] }))
+    let ctrl = get_ctrl(&state).await?;
+    let (odd_ids, even_ids) = ctrl.split_even_odd_exam_groups().await;
+    Ok(serde_json::json!({ "oddIds": odd_ids, "evenIds": even_ids }))
 }
 
 #[tauri::command]
@@ -845,14 +1006,11 @@ async fn push_signed_offline_update(
     state: State<'_, Arc<AppState>>,
     machine_ids: Vec<String>,
 ) -> Result<serde_json::Value, String> {
-    let total = if let Ok(ctrl) = get_ctrl(&state).await {
-        if machine_ids.is_empty() {
-            ctrl.telemetry().await.online_count
-        } else {
-            machine_ids.len()
-        }
+    let ctrl = get_ctrl(&state).await?;
+    let total = if machine_ids.is_empty() {
+        ctrl.telemetry().await.online_count
     } else {
-        0
+        machine_ids.len()
     };
     Ok(serde_json::json!({
         "jobId": format!("upd-{}", now_unix_secs()),
@@ -873,35 +1031,49 @@ fn spawn_event_bridge(app: AppHandle, ctrl: TeacherController) {
     tauri::async_runtime::spawn(async move {
         let mut rx = ctrl.subscribe_events();
         while let Ok(ev) = rx.recv().await {
-            if let TeacherEvent::Telemetry(snap) = ev {
-                let dto = TelemetryDto {
-                    online_count: snap.online_count,
-                    total_count: snap.max_seats as usize,
-                    active_mode: if snap.broadcast_active {
-                        if snap.relay_tier1_count > 0 {
-                            "relay_tree".into()
+            match ev {
+                TeacherEvent::Telemetry(snap) => {
+                    let dto = TelemetryDto {
+                        online_count: snap.online_count,
+                        total_count: snap.max_seats as usize,
+                        active_mode: if snap.broadcast_active {
+                            if snap.relay_tier1_count > 0 {
+                                "relay_tree".into()
+                            } else {
+                                "multicast_fec".into()
+                            }
                         } else {
-                            "multicast_fec".into()
-                        }
-                    } else {
-                        "idle".into()
-                    },
-                    relay_fanout_k: 5,
-                    nic_tx_mbps: if snap.broadcast_active { 4.6 } else { 0.3 },
-                    nic_rx_mbps: 1.2,
-                    avg_rtt_ms: 2,
-                    fec_recovered_packets: 0,
-                    active_relays: snap.relay_tier1_count,
-                    abr_tier_label: if snap.broadcast_active {
-                        format!("{:.1}M / 30fps", (snap.abr_target_bitrate_bps as f64) / 1_000_000.0)
-                    } else {
-                        "Standby".into()
-                    },
-                    exhibit_source_id: snap.exhibit_source_machine_id,
-                    is_recording: false,
-                    audio_broadcast_active: false,
-                };
-                let _ = app.emit("classgrid://telemetry", dto);
+                            "idle".into()
+                        },
+                        relay_fanout_k: 5,
+                        nic_tx_mbps: if snap.broadcast_active { 4.6 } else { 0.3 },
+                        nic_rx_mbps: 1.2,
+                        avg_rtt_ms: 2,
+                        fec_recovered_packets: 0,
+                        active_relays: snap.relay_tier1_count,
+                        abr_tier_label: if snap.broadcast_active {
+                            format!("{:.1}M / 30fps", (snap.abr_target_bitrate_bps as f64) / 1_000_000.0)
+                        } else {
+                            "Standby".into()
+                        },
+                        exhibit_source_id: snap.exhibit_source_machine_id,
+                        is_recording: false,
+                        audio_broadcast_active: false,
+                    };
+                    let _ = app.emit("classgrid://telemetry", dto);
+                }
+                TeacherEvent::StudentConnected { .. }
+                | TeacherEvent::StudentDisconnected { .. }
+                | TeacherEvent::HandRaised { .. }
+                | TeacherEvent::AttendanceRecorded { .. }
+                | TeacherEvent::PolicyPresetApplied { .. }
+                | TeacherEvent::ExhibitStateChanged { .. } => {
+                    emit_roster(&app, &ctrl).await;
+                }
+                TeacherEvent::PollUpdated(summary) => {
+                    let _ = app.emit("classgrid://poll-updated", summary);
+                }
+                _ => {}
             }
         }
     });
@@ -911,6 +1083,7 @@ fn main() {
     tracing_subscriber::fmt::init();
     let state = Arc::new(AppState {
         controller: RwLock::new(None),
+        classroom_id: RwLock::new("LAB-01".into()),
         broadcast_active: RwLock::new(false),
         exhibit_source: RwLock::new(None),
         recording_active: RwLock::new(false),
@@ -924,7 +1097,8 @@ fn main() {
             let app_handle = app.handle().clone();
             let state_clone = state.clone();
             tauri::async_runtime::spawn(async move {
-                if let Ok(Some(cfg)) = load_secret_config(&default_secret_store_path()) {
+                if let Ok(Some(cfg)) = load_secret_config(&teacher_secret_store_path()) {
+                    *state_clone.classroom_id.write().await = cfg.classroom_id.clone();
                     if let Some(license_token) = cfg.license_token {
                         let start_res = TeacherController::start(TeacherConfig {
                             bind_addr: "0.0.0.0:49200".parse().expect("valid bind addr"),
@@ -932,17 +1106,16 @@ fn main() {
                             classroom_passphrase: cfg.classroom_passphrase,
                             license_token,
                             vendor_public_key: embedded_vendor_verifying_key(),
-                            submissions_dir: PathBuf::from(r"C:\ClassGrid_Submissions"),
-                            data_store_path: PathBuf::from(
-                                r"C:\ProgramData\ClassGrid\lab_state.json",
-                            ),
+                            submissions_dir: teacher_submissions_dir(),
+                            data_store_path: teacher_data_dir().join("lab_state.json"),
                             lan_broadcast_ip: Ipv4Addr::BROADCAST,
                             auto_broadcast_fps: None,
                         })
                         .await;
                         if let Ok(ctrl) = start_res {
                             *state_clone.controller.write().await = Some(ctrl.clone());
-                            spawn_event_bridge(app_handle, ctrl);
+                            spawn_event_bridge(app_handle.clone(), ctrl.clone());
+                            emit_roster(&app_handle, &ctrl).await;
                         }
                     }
                 }
@@ -950,6 +1123,11 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            window_minimize,
+            window_toggle_maximize,
+            window_close,
+            window_start_dragging,
+            save_commercial_setup,
             get_initial_students,
             get_monitors,
             get_license_status,

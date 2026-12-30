@@ -673,6 +673,25 @@ export class MockClassGridAdapter implements IClassGridBridge {
     };
   }
 
+  async windowMinimize() {}
+  async windowToggleMaximize() {
+    return false;
+  }
+  async windowClose() {}
+  async windowStartDragging() {}
+  async saveCommercialSetup(payload: {
+    classroomId: string;
+    classroomPassphrase: string;
+    uninstallPassword: string;
+    licenseToken: string;
+  }): Promise<LicenseStatus> {
+    const lic = await this.getLicenseStatus();
+    return {
+      ...lic,
+      classroomId: payload.classroomId || lic.classroomId,
+    };
+  }
+
   onStudentsUpdated(cb: (s: StudentNode[]) => void): Unsubscribe {
     this.studentListeners.add(cb);
     return () => this.studentListeners.delete(cb);

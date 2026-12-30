@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CheckCircle2, KeyRound, Lock, ShieldCheck, X } from 'lucide-react';
 import type { LicenseStatus } from '../api/types';
 
@@ -12,7 +12,7 @@ export interface CommercialSetupPayload {
 interface FirstRunSetupModalProps {
   open: boolean;
   license: LicenseStatus | null;
-  onSave: (payload: CommercialSetupPayload) => void;
+  onSave: (payload: CommercialSetupPayload) => Promise<void>;
   onClose: () => void;
 }
 
@@ -27,10 +27,18 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
   const [uninstallPwd, setUninstallPwd] = useState('');
   const [licenseToken, setLicenseToken] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setClassroomId(license?.classroomId ?? 'LAB-01');
+      setError(null);
+    }
+  }, [open, license?.classroomId]);
 
   if (!open) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!classroomId.trim()) {
       setError('Vui lòng nhập mã phòng máy (ví dụ: LAB-01).');
@@ -49,13 +57,20 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
       return;
     }
     setError(null);
-    onSave({
-      classroomId: classroomId.trim().toUpperCase(),
-      classroomPassphrase: passphrase.trim(),
-      uninstallPassword: uninstallPwd.trim(),
-      licenseToken: licenseToken.trim(),
-    });
-    onClose();
+    setSaving(true);
+    try {
+      await onSave({
+        classroomId: classroomId.trim().toUpperCase(),
+        classroomPassphrase: passphrase.trim(),
+        uninstallPassword: uninstallPwd.trim(),
+        licenseToken: licenseToken.trim(),
+      });
+      onClose();
+    } catch (err) {
+      setError(typeof err === 'string' ? err : err instanceof Error ? err.message : 'Lưu cấu hình thất bại.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -78,14 +93,17 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
           </button>
         </div>
 
-        {/* Active License Overview */}
         {license && (
           <div
             className="p-2.5 rounded-[8px] border flex items-center justify-between text-[12px]"
             style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
           >
             <div className="flex items-center gap-2 min-w-0">
-              <CheckCircle2 size={14} strokeWidth={1.75} className="text-[#10b981] shrink-0" />
+              <CheckCircle2
+                size={14}
+                strokeWidth={1.75}
+                className={license.valid ? 'text-[#10b981] shrink-0' : 'text-[#f59e0b] shrink-0'}
+              />
               <div className="min-w-0">
                 <div className="font-medium truncate">{license.org}</div>
                 <div className="text-[11px] font-mono cg-tabular text-[var(--text-secondary)]">
@@ -137,7 +155,7 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
               type="password"
               value={passphrase}
               onChange={(e) => setPassphrase(e.target.value)}
-              placeholder="Tối thiểu 8 ký tự (không lưu dạng văn bản rõ hay dòng lệnh)"
+              placeholder="Tối thiểu 8 ký tự (khớp với khóa trên máy học sinh)"
               className="cg-input select-text"
             />
           </label>
@@ -151,7 +169,7 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
               rows={2}
               value={licenseToken}
               onChange={(e) => setLicenseToken(e.target.value)}
-              placeholder="CG1.eyJ2ZXJzaW9uIjoxLC... (để trống nếu dùng bản quyền hiện tại)"
+              placeholder="CG1.eyJ2ZXJzaW9uIjoxLC... (để trống nếu giữ nguyên key hiện tại)"
               className="w-full p-2 rounded-[6px] font-mono text-[11.5px] border outline-none select-text"
               style={{
                 backgroundColor: 'var(--bg-base)',
@@ -173,14 +191,14 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
 
         <div className="flex items-center justify-between pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
           <span className="text-[11px] text-[var(--text-muted)]">
-            Chứng thực khóa công khai nhúng cứng • Chống tráo file .pub
+            Lưu tại %LOCALAPPDATA%\ClassGrid\secrets.dpapi
           </span>
           <div className="flex gap-2">
-            <button type="button" className="cg-btn" onClick={onClose}>
+            <button type="button" className="cg-btn" onClick={onClose} disabled={saving}>
               Đóng
             </button>
-            <button type="submit" className="cg-btn cg-btn-primary">
-              Lưu & Mã hóa DPAPI
+            <button type="submit" className="cg-btn cg-btn-primary" disabled={saving}>
+              {saving ? 'Đang lưu...' : 'Lưu & Mã hóa DPAPI'}
             </button>
           </div>
         </div>

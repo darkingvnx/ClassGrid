@@ -20,11 +20,12 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { classGridApi } from '../api/mockAdapter';
+import { activeClassGridApi, type IClassGridBridge } from '../api';
 import type { ChatMessageItem, LanTelemetrySnapshot, StudentNode } from '../api/types';
 import { ThumbnailCanvas } from './ThumbnailCanvas';
 
 interface InspectorDrawerProps {
+  api?: IClassGridBridge;
   student: StudentNode | null;
   telemetry: LanTelemetrySnapshot;
   tick: number;
@@ -43,6 +44,7 @@ interface InspectorDrawerProps {
 }
 
 export const InspectorDrawer: React.FC<InspectorDrawerProps> = ({
+  api = activeClassGridApi,
   student,
   telemetry,
   tick,
@@ -65,13 +67,18 @@ export const InspectorDrawer: React.FC<InspectorDrawerProps> = ({
   useEffect(() => {
     if (!student) return;
     let active = true;
-    classGridApi.getChatHistory(student.machineId).then((items) => {
-      if (active) setChatHistory(items);
-    });
+    api
+      .getChatHistory(student.machineId)
+      .then((items) => {
+        if (active) setChatHistory(items);
+      })
+      .catch(() => {
+        if (active) setChatHistory([]);
+      });
     return () => {
       active = false;
     };
-  }, [student?.machineId]);
+  }, [api, student?.machineId]);
 
   if (!student) return null;
 
@@ -84,9 +91,13 @@ export const InspectorDrawer: React.FC<InspectorDrawerProps> = ({
     e.preventDefault();
     const trimmed = chatInput.trim();
     if (!trimmed) return;
-    const msg = await classGridApi.sendChatMessage(student.machineId, trimmed);
-    setChatHistory((prev) => [...prev, msg]);
-    setChatInput('');
+    try {
+      const msg = await api.sendChatMessage(student.machineId, trimmed);
+      setChatHistory((prev) => [...prev, msg]);
+      setChatInput('');
+    } catch {
+      // Handled silently if backend unactivated
+    }
   };
 
   return (
