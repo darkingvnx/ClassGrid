@@ -4,7 +4,7 @@ use std::net::{Ipv4Addr, UdpSocket};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use classgrid_classroom::persistence::default_vietnam_presets;
+use classgrid_classroom::persistence::default_classroom_presets;
 use classgrid_license::{embedded_vendor_verifying_key, now_unix_secs};
 use classgrid_net::nic_selector::{is_virtual_adapter, select_best_lan_adapter, NetworkAdapterInfo};
 use classgrid_proto::control::{AppPolicy, AppRuleMatcher, BroadcastViewerMode, NetPolicy};
@@ -259,7 +259,24 @@ async fn get_telemetry(state: State<'_, Arc<AppState>>) -> Result<TelemetryDto, 
 
 #[tauri::command]
 async fn get_policy_presets() -> Result<serde_json::Value, String> {
-    serde_json::to_value(default_vietnam_presets()).map_err(|e| e.to_string())
+    let items: Vec<serde_json::Value> = default_classroom_presets()
+        .into_iter()
+        .map(|p| {
+            serde_json::json!({
+                "id": p.id,
+                "name": p.name,
+                "description": p.description,
+                "blockAllInternet": p.block_all_internet,
+                "webMode": if p.domain_whitelist_mode { "whitelist" } else { "blacklist" },
+                "domains": p.domains,
+                "appMode": if p.app_policy.whitelist_mode { "exam_whitelist" } else { "blacklist" },
+                "blockUsbStorage": p.block_usb_storage,
+                "clearClipboard": p.clear_clipboard,
+                "blockAdminTools": p.id != "normal_teaching"
+            })
+        })
+        .collect();
+    Ok(serde_json::Value::Array(items))
 }
 
 #[tauri::command]
