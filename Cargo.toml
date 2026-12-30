@@ -11,6 +11,7 @@ members = [
     "apps/teacher-console",
     "apps/load-simulator",
     "tools/license-generator",
+    "installer/custom-actions",
 ]
 
 [workspace.package]
@@ -62,8 +63,13 @@ windows = { version = "0.58", features = [
     "Win32_System_StationsAndDesktops",
     "Win32_System_Shutdown",
     "Win32_System_Pipes",
+    "Win32_System_IO",
     "Win32_System_Memory",
     "Win32_System_Rpc",
+    "Win32_System_Registry",
+    "Win32_System_Diagnostics_Etw",
+    "Win32_System_ApplicationInstallationAndServicing",
+    "Win32_Storage_FileSystem",
     "Win32_Graphics_Gdi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",

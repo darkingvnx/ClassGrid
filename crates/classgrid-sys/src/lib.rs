@@ -1,12 +1,21 @@
+pub mod app_blocker;
+pub mod dns_filter;
+pub mod ipc_ring;
 pub mod policy_eval;
 pub mod power_wol;
 pub mod self_protect;
+pub mod service_scm;
+pub mod wfp_rules;
 pub mod win_native;
 
 /// IPC named pipe name convention for Session 0 <-> User Session communication.
 pub fn session_ipc_pipe_name(session_id: u32) -> String {
     format!(r"\\.\pipe\ClassGrid_IPC_{session_id}")
 }
+
+/// Admin IPC named pipe name used by the MSI Uninstall Password Custom Action DLL
+/// to instruct `ClassGridService` to temporarily lift its DACL for 60 seconds.
+pub const ADMIN_UNLOCK_PIPE_NAME: &str = r"\\.\pipe\ClassGrid_Admin_Unlock";
 
 /// Shared memory ring buffer name convention for zero-copy frame exchange.
 pub fn session_shmem_name(session_id: u32) -> String {
@@ -15,8 +24,19 @@ pub fn session_shmem_name(session_id: u32) -> String {
 
 #[cfg(test)]
 mod tests {
-    use classgrid_proto::control::{AppPolicy, AppRuleMatcher};
+    use std::net::SocketAddr;
+    use std::sync::Arc;
+    use std::time::Duration;
 
+    use classgrid_proto::control::{AppPolicy, AppRuleMatcher, NetPolicy};
+    use tokio::net::UdpSocket;
+    use tokio::sync::RwLock;
+
+    use crate::app_blocker::{is_untrusted_staging_path, FileHashCache};
+    use crate::dns_filter::{
+        build_dns_query, build_nxdomain_response, parse_dns_query, LocalDnsFilterServer,
+    };
+    use crate::ipc_ring::{SpscRingView, SHARED_RING_HEADER_BYTES};
     use crate::policy_eval::{evaluate_app_policy, evaluate_domain_policy, ProcessFingerprint};
     use crate::power_wol::build_wol_magic_packet;
     use crate::self_protect::{hash_uninstall_password, verify_uninstall_password};
@@ -40,7 +60,7 @@ mod tests {
     }
 
     #[test]
-    fn app_blocker_catches_renamed_chrome_exe() {
+    fn app_blocker_catches_renamed_chrome_exe_and_temp_paths() {
         let policy = AppPolicy {
             whitelist_mode: false,
             rules: vec![
@@ -49,38 +69,149 @@ mod tests {
             ],
         };
 
-        // Student copies chrome.exe and renames it to notepad.exe!
         let renamed_chrome = ProcessFingerprint {
             pid: 4120,
-            exe_path: r"C:\Users\Student\Desktop\notepad.exe".into(),
+            exe_path: r"C:\Users\Student\Downloads\notepad.exe".into(),
             original_filename: Some("chrome.exe".into()),
             signer_org: Some("Google LLC".into()),
             sha256_hex: "deadbeef".into(),
-            is_removable_or_temp: false,
+            is_removable_or_temp: is_untrusted_staging_path(
+                r"C:\Users\Student\Downloads\notepad.exe",
+            ),
         };
+        assert!(renamed_chrome.is_removable_or_temp);
         assert!(!evaluate_app_policy(&policy, &renamed_chrome));
 
-        // Genuine notepad.exe passes
         let genuine_notepad = ProcessFingerprint {
             pid: 4121,
             exe_path: r"C:\Windows\System32\notepad.exe".into(),
             original_filename: Some("NOTEPAD.EXE".into()),
             signer_org: Some("Microsoft Windows".into()),
             sha256_hex: "cafebabe".into(),
-            is_removable_or_temp: false,
+            is_removable_or_temp: is_untrusted_staging_path(
+                r"C:\Windows\System32\notepad.exe",
+            ),
         };
+        assert!(!genuine_notepad.is_removable_or_temp);
         assert!(evaluate_app_policy(&policy, &genuine_notepad));
+    }
+
+    #[test]
+    fn file_hash_cache_computes_and_caches_sha256() {
+        let tmp = std::env::temp_dir().join(format!("classgrid_hash_test_{}.bin", std::process::id()));
+        std::fs::write(&tmp, b"classgrid-executable-payload").unwrap();
+
+        let mut cache = FileHashCache::new(64);
+        let h1 = cache.hash_file_cached(&tmp).unwrap();
+        let h2 = cache.hash_file_cached(&tmp).unwrap();
+        assert_eq!(h1, h2);
+        assert_eq!(h1.len(), 64);
+        assert_eq!(cache.len(), 1);
+        let _ = std::fs::remove_file(&tmp);
     }
 
     #[test]
     fn domain_policy_handles_wildcards_in_both_modes() {
         let rules = vec!["*.youtube.com".into(), "facebook.com".into()];
-        // Blacklist mode
         assert!(!evaluate_domain_policy("www.youtube.com", false, &rules));
         assert!(!evaluate_domain_policy("m.facebook.com.", false, &rules));
         assert!(evaluate_domain_policy("docs.rust-lang.org", false, &rules));
-        // Whitelist mode
         assert!(evaluate_domain_policy("youtube.com", true, &rules));
         assert!(!evaluate_domain_policy("tiktok.com", true, &rules));
+    }
+
+    #[test]
+    fn dns_query_parser_and_nxdomain_builder_are_rfc1035_valid() {
+        let q = build_dns_query(0xBEEF, "www.youtube.com", 1);
+        let parsed = parse_dns_query(&q).expect("must parse DNS query");
+        assert_eq!(parsed.txid, 0xBEEF);
+        assert_eq!(parsed.domain, "www.youtube.com");
+        assert_eq!(parsed.qtype, 1);
+
+        let nx = build_nxdomain_response(&q, &parsed);
+        assert_eq!(u16::from_be_bytes([nx[0], nx[1]]), 0xBEEF);
+        assert_eq!(nx[2] & 0x80, 0x80, "QR flag must be 1 (response)");
+        assert_eq!(nx[3] & 0x0F, 3, "RCODE must be 3 (NXDOMAIN)");
+    }
+
+    #[tokio::test]
+    async fn local_dns_filter_blocks_blacklisted_and_forwards_allowed_live() {
+        // Fake upstream LAN DNS responder echoing a valid response with RCODE=0 (NOERROR)
+        let upstream = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let upstream_addr = upstream.local_addr().unwrap();
+        let upstream_task = tokio::spawn(async move {
+            let mut buf = [0u8; 512];
+            if let Ok((n, src)) = upstream.recv_from(&mut buf).await {
+                let mut resp = buf[..n].to_vec();
+                resp[2] |= 0x80; // QR=1
+                resp[3] = 0x80; // RCODE=0 (NOERROR)
+                let _ = upstream.send_to(&resp, src).await;
+            }
+        });
+
+        let policy = Arc::new(RwLock::new(NetPolicy {
+            block_all_internet: false,
+            domain_whitelist_mode: false,
+            domains: vec!["*.youtube.com".into()],
+        }));
+
+        let server = LocalDnsFilterServer::bind(
+            "127.0.0.1:0".parse::<SocketAddr>().unwrap(),
+            upstream_addr,
+            policy,
+        )
+        .await
+        .unwrap();
+        let proxy_addr = server.local_addr().unwrap();
+        let proxy_task = tokio::spawn(async move {
+            let _ = server.run().await;
+        });
+
+        let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+
+        // 1. Blocked domain -> immediate NXDOMAIN (RCODE=3)
+        let blocked_q = build_dns_query(0x1111, "m.youtube.com", 1);
+        client.send_to(&blocked_q, proxy_addr).await.unwrap();
+        let mut resp = [0u8; 512];
+        let (n, _) = tokio::time::timeout(Duration::from_secs(2), client.recv_from(&mut resp))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(u16::from_be_bytes([resp[0], resp[1]]), 0x1111);
+        assert_eq!(resp[3] & 0x0F, 3, "blocked domain must return NXDOMAIN");
+        assert!(n >= 12);
+
+        // 2. Allowed domain -> forwarded to upstream DNS -> NOERROR (RCODE=0)
+        let allowed_q = build_dns_query(0x2222, "docs.rust-lang.org", 1);
+        client.send_to(&allowed_q, proxy_addr).await.unwrap();
+        let (_, _) = tokio::time::timeout(Duration::from_secs(2), client.recv_from(&mut resp))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(u16::from_be_bytes([resp[0], resp[1]]), 0x2222);
+        assert_eq!(resp[3] & 0x0F, 0, "allowed domain must forward cleanly");
+
+        proxy_task.abort();
+        upstream_task.abort();
+    }
+
+    #[test]
+    fn shared_memory_spsc_ring_handles_wraparound_and_backpressure() {
+        let mut backing = vec![0u8; SHARED_RING_HEADER_BYTES + 128];
+        let mut ring = unsafe { SpscRingView::init_in_place(&mut backing).unwrap() };
+
+        // Push & pop repeatedly to force multiple wrap-arounds across the 128-byte boundary
+        for i in 0..20u8 {
+            let payload = vec![i; 40];
+            assert!(ring.try_push_frame(&payload));
+            let popped = ring.try_pop_frame().expect("must pop pushed frame");
+            assert_eq!(popped, payload);
+        }
+
+        // Fill buffer until backpressure drops an excess frame safely
+        assert!(ring.try_push_frame(&[1u8; 50]));
+        assert!(ring.try_push_frame(&[2u8; 50]));
+        assert!(!ring.try_push_frame(&[3u8; 50]));
+        assert_eq!(ring.dropped_frames(), 1);
     }
 }

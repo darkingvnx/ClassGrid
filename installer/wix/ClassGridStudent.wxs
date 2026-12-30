@@ -54,11 +54,10 @@
     </StandardDirectory>
 
     <!--
-      Native Rust/C++ Custom Action DLL (built from installer/custom-actions)
-      Verifies UNINSTALL_PWD against stored Argon2id hash and asks ClassGridService
-      via SYSTEM Named Pipe to temporarily lift Service DACL for 60 seconds.
+      Native Rust Custom Action DLL (built from installer/custom-actions)
+      Verifies UNINSTALL_PWD against stored Argon2id hash in HKLM\SOFTWARE\ClassGrid\Security
+      and temporarily lifts ClassGridService DACL so StopServices succeeds only when authorized.
     -->
-    <!--
     <Binary Id="UninstallGuardDll" SourceFile="$(var.BinDir)\classgrid_uninstall_guard.dll" />
     <CustomAction Id="VerifyUninstallPassword"
                   BinaryRef="UninstallGuardDll"
@@ -69,7 +68,6 @@
       <Custom Action="VerifyUninstallPassword" Before="StopServices"
               Condition='REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE' />
     </InstallExecuteSequence>
-    -->
 
     <Feature Id="MainFeature" Title="ClassGrid Student Agent" Level="1">
       <ComponentRef Id="StudentServiceComponent" />

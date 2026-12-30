@@ -27,13 +27,14 @@ fn main() {
 
     let pipe = session_ipc_pipe_name(session_id);
     let shmem = session_shmem_name(session_id);
+    let stagger_ms = classgrid_media::staggered_thumbnail_offset_ms(&pipe, 2000);
     info!(
-        "ClassGrid.SessionHost started for Windows Session {} (IPC={}, SharedMem={})",
-        session_id, pipe, shmem
+        "ClassGrid.SessionHost started for Windows Session {} (IPC={}, SharedMem={}, ThumbStagger={}ms)",
+        session_id, pipe, shmem, stagger_ms
     );
 
     #[cfg(windows)]
-    match classgrid_media::dxgi_win::DxgiDuplicator::new(0) {
+    match classgrid_media::DxgiDuplicator::new(0) {
         Ok(_) => info!("DXGI Desktop Duplication initialized on Monitor 0"),
         Err(e) => warn!("DXGI initialization deferred (waiting for interactive desktop): {e}"),
     }

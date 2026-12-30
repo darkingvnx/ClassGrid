@@ -1,7 +1,14 @@
+pub mod dxgi_win;
+pub mod scaler;
+
 use std::time::{Duration, Instant};
 
 use classgrid_proto::media::FrameKind;
 use xxhash_rust::xxh3::xxh3_64;
+
+#[cfg(windows)]
+pub use dxgi_win::dxgi_win::{switch_thread_to_active_input_desktop, CaptureOutcome, DxgiDuplicator};
+pub use scaler::{compute_dirty_bounding_rect, downscale_bgra, extract_dirty_tile, DirtyRect};
 
 /// Configuration for Variable Frame Rate (VFR) + Periodic IDR + Hybrid Sharp-Text Refine.
 #[derive(Debug, Clone, Copy)]
@@ -73,7 +80,6 @@ impl AdaptiveFrameScheduler {
     pub fn decide(&mut self, frame_hash: u64, now: Instant) -> EncodeDecision {
         let changed = self.last_frame_hash != Some(frame_hash);
 
-        // Check coalesced PLI trigger (debounce 300ms to prevent IDR storms)
         if let Some(pli_since) = self.pending_pli_coalesce_since {
             if now.duration_since(pli_since) >= Duration::from_millis(300) {
                 self.pending_pli_coalesce_since = None;
@@ -83,8 +89,6 @@ impl AdaptiveFrameScheduler {
             }
         }
 
-        // First frame or periodic IDR interval elapsed -> force IDR so late joiners
-        // or dropped-packet clients recover in <= 1.5s.
         let idr_due = self
             .last_idr_at
             .map(|t| now.duration_since(t) >= self.cfg.idr_interval)
@@ -105,7 +109,6 @@ impl AdaptiveFrameScheduler {
             return EncodeDecision::EmitDeltaPFrame;
         }
 
-        // Screen is static: after 400ms settle time, emit one lossless Sharp-Text refine tile
         if !self.sharp_text_sent_for_current_static {
             if let Some(motion_at) = self.last_motion_at {
                 if now.duration_since(motion_at) >= self.cfg.sharp_text_settle_delay {
@@ -137,76 +140,6 @@ pub fn staggered_thumbnail_offset_ms(machine_id: &str, interval_ms: u32) -> u64 
     xxh3_64(machine_id.as_bytes()) % (interval_ms as u64)
 }
 
-/// Native Windows DXGI Desktop Duplication initializer (compiles only on Windows).
-/// Handles `DXGI_ERROR_ACCESS_LOST` cleanly when UAC / Winlogon desktop switches occur.
-#[cfg(windows)]
-pub mod dxgi_win {
-    use windows::core::Interface;
-    use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
-    use windows::Win32::Graphics::Direct3D11::{
-        D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-        D3D11_SDK_VERSION,
-    };
-    use windows::Win32::Graphics::Dxgi::{
-        IDXGIDevice, IDXGIOutput1, IDXGIOutputDuplication, DXGI_ERROR_ACCESS_LOST,
-    };
-
-    pub struct DxgiDuplicator {
-        pub device: ID3D11Device,
-        pub context: ID3D11DeviceContext,
-        pub duplication: IDXGIOutputDuplication,
-    }
-
-    impl DxgiDuplicator {
-        pub fn new(output_index: u32) -> Result<Self, String> {
-            unsafe {
-                let mut device = None;
-                let mut context = None;
-                D3D11CreateDevice(
-                    None,
-                    D3D_DRIVER_TYPE_HARDWARE,
-                    None,
-                    D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                    None,
-                    D3D11_SDK_VERSION,
-                    Some(&mut device),
-                    None,
-                    Some(&mut context),
-                )
-                .map_err(|e| format!("D3D11CreateDevice failed: {e}"))?;
-
-                let device = device.ok_or("D3D11 device was None")?;
-                let context = context.ok_or("D3D11 context was None")?;
-                let dxgi_device: IDXGIDevice = device
-                    .cast()
-                    .map_err(|e| format!("cast IDXGIDevice failed: {e}"))?;
-                let adapter = dxgi_device
-                    .GetAdapter()
-                    .map_err(|e| format!("GetAdapter failed: {e}"))?;
-                let output = adapter
-                    .EnumOutputs(output_index)
-                    .map_err(|e| format!("EnumOutputs({output_index}) failed: {e}"))?;
-                let output1: IDXGIOutput1 = output
-                    .cast()
-                    .map_err(|e| format!("cast IDXGIOutput1 failed: {e}"))?;
-                let duplication = output1
-                    .DuplicateOutput(&device)
-                    .map_err(|e| format!("DuplicateOutput failed: {e}"))?;
-
-                Ok(Self {
-                    device,
-                    context,
-                    duplication,
-                })
-            }
-        }
-
-        pub fn is_access_lost(hr: windows::core::HRESULT) -> bool {
-            hr == DXGI_ERROR_ACCESS_LOST
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,32 +152,24 @@ mod tests {
         let h1 = AdaptiveFrameScheduler::hash_frame(b"slide-1");
         assert_eq!(sched.decide(h1, t0), EncodeDecision::EmitIdrKeyframe);
 
-        // Motion: new frame -> Delta P-frame
         let h2 = AdaptiveFrameScheduler::hash_frame(b"slide-2-typing");
         assert_eq!(
             sched.decide(h2, t0 + Duration::from_millis(50)),
             EncodeDecision::EmitDeltaPFrame
         );
-
-        // Unchanged for 100ms -> skip
         assert_eq!(
             sched.decide(h2, t0 + Duration::from_millis(150)),
             EncodeDecision::SkipStatic
         );
-
-        // Static for >= 400ms -> emit 1 crisp Sharp-Text refine tile
         assert_eq!(
             sched.decide(h2, t0 + Duration::from_millis(500)),
             EncodeDecision::EmitSharpTextTile
         );
-
-        // Subsequent static ticks -> 0 bytes emitted!
         assert_eq!(
             sched.decide(h2, t0 + Duration::from_millis(700)),
             EncodeDecision::SkipStatic
         );
 
-        // Periodic IDR after >= 1500ms on next change
         let h3 = AdaptiveFrameScheduler::hash_frame(b"slide-3");
         assert_eq!(
             sched.decide(h3, t0 + Duration::from_millis(1700)),
@@ -259,17 +184,52 @@ mod tests {
         let h1 = AdaptiveFrameScheduler::hash_frame(b"frame");
         let _ = sched.decide(h1, t0);
 
-        // 10 students send PLI within 100ms
         sched.register_pli(t0 + Duration::from_millis(100));
         sched.register_pli(t0 + Duration::from_millis(150));
         assert_eq!(
             sched.decide(h1, t0 + Duration::from_millis(200)),
             EncodeDecision::SkipStatic
         );
-        // After 300ms debounce window -> emits exactly 1 IDR
         assert_eq!(
             sched.decide(h1, t0 + Duration::from_millis(450)),
             EncodeDecision::EmitIdrKeyframe
         );
+    }
+
+    #[test]
+    fn downscaler_and_dirty_rect_extract_changed_region() {
+        // 16x8 BGRA frame
+        let mut prev = vec![10u8; 16 * 8 * 4];
+        let mut curr = prev.clone();
+        // Modify a 3x2 patch at (x=4..=6, y=2..=3)
+        for y in 2..=3 {
+            for x in 4..=6 {
+                let off = (y * 16 + x) * 4;
+                curr[off..off + 4].copy_from_slice(&[200, 100, 50, 255]);
+            }
+        }
+
+        let rect = compute_dirty_bounding_rect(&prev, &curr, 16, 8).unwrap();
+        assert_eq!(
+            rect,
+            DirtyRect {
+                x: 4,
+                y: 2,
+                width: 3,
+                height: 2
+            }
+        );
+
+        let tile = extract_dirty_tile(&curr, 16, rect);
+        assert_eq!(tile.len(), 3 * 2 * 4);
+        assert_eq!(&tile[0..4], &[200, 100, 50, 255]);
+
+        // Downscale 16x8 -> 4x2
+        let thumb = downscale_bgra(&curr, 16, 8, 4, 2);
+        assert_eq!(thumb.len(), 4 * 2 * 4);
+
+        // Identical frames -> None
+        prev.copy_from_slice(&curr);
+        assert!(compute_dirty_bounding_rect(&prev, &curr, 16, 8).is_none());
     }
 }

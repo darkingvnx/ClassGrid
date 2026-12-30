@@ -154,6 +154,7 @@ dependencies = [
  "argon2",
  "classgrid-proto",
  "rand",
+ "sha2",
  "thiserror",
  "tokio",
  "windows",
@@ -170,6 +171,14 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "classgrid-uninstall-guard"
+version = "0.1.0"
+dependencies = [
+ "classgrid-sys",
+ "windows",
 ]
 
 [[package]]

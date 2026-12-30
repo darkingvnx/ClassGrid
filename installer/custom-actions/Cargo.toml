@@ -1,0 +1,14 @@
+[package]
+name = "classgrid-uninstall-guard"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "classgrid_uninstall_guard"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+classgrid-sys.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
