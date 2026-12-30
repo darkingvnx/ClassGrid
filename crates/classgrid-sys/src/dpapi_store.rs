@@ -247,6 +247,74 @@ mod win_dpapi {
     }
 }
 
+/// File name placed alongside `ClassGridStudent_1.0.0_x64.msi` so double-clicking the MSI
+/// automatically provisions DPAPI secrets, Classroom ID, Teacher IP, and Uninstall Hash (0 CLI).
+pub const DEPLOY_CONFIG_FILENAME: &str = "classgrid-deploy.cfg";
+
+/// Portable zero-CLI deployment profile exported by Teacher Console for Student Agent MSI.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct StudentDeployProfile {
+    pub version: u8,
+    pub classroom_id: String,
+    pub teacher_ip: String,
+    pub classroom_passphrase: String,
+    pub uninstall_argon2_hash: Option<String>,
+    pub created_at_unix: u64,
+}
+
+impl StudentDeployProfile {
+    /// Serializes the deployment profile to human-inspectable JSON (`classgrid-deploy.cfg`).
+    pub fn to_json_pretty(&self) -> Result<String, String> {
+        serde_json::to_string_pretty(self)
+            .map_err(|e| format!("failed to serialize StudentDeployProfile: {e}"))
+    }
+
+    /// Parses and validates a `StudentDeployProfile` from JSON text.
+    pub fn from_json_str(raw: &str) -> Result<Self, String> {
+        let profile: Self = serde_json::from_str(raw.trim())
+            .map_err(|e| format!("invalid classgrid-deploy.cfg JSON: {e}"))?;
+        if profile.version != 1 {
+            return Err(format!(
+                "unsupported deploy config version {}",
+                profile.version
+            ));
+        }
+        if profile.classroom_id.trim().is_empty() {
+            return Err("deploy config missing classroom_id".into());
+        }
+        if profile.teacher_ip.trim().is_empty() {
+            return Err("deploy config missing teacher_ip".into());
+        }
+        if !profile.classroom_passphrase.is_empty() {
+            validate_commercial_passphrase(&profile.classroom_passphrase)?;
+        }
+        Ok(profile)
+    }
+
+    /// Loads `classgrid-deploy.cfg` from the given directory (e.g. alongside the MSI) if present.
+    pub fn load_from_dir(dir: &Path) -> Result<Option<Self>, String> {
+        let path = dir.join(DEPLOY_CONFIG_FILENAME);
+        if !path.exists() {
+            return Ok(None);
+        }
+        let text = std::fs::read_to_string(&path)
+            .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+        Self::from_json_str(&text).map(Some)
+    }
+
+    /// Seals this deployment profile directly into Windows DPAPI (`secrets.dpapi`).
+    pub fn seal_to_dpapi(&self, dpapi_path: &Path) -> Result<(), String> {
+        let cfg = ClassroomSecretConfig {
+            classroom_id: self.classroom_id.trim().to_uppercase(),
+            classroom_passphrase: self.classroom_passphrase.clone(),
+            teacher_ip: self.teacher_ip.trim().to_string(),
+            license_token: None,
+            uninstall_argon2_hash: self.uninstall_argon2_hash.clone(),
+        };
+        save_secret_config(dpapi_path, &cfg)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,5 +348,35 @@ mod tests {
         assert!(load_secret_config(&tmp).is_err());
 
         let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn deploy_profile_roundtrip_and_dpapi_sealing() {
+        let dir = std::env::temp_dir().join(format!("cg_deploy_prof_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let profile = StudentDeployProfile {
+            version: 1,
+            classroom_id: "LAB-02".into(),
+            teacher_ip: "192.168.1.25:49200".into(),
+            classroom_passphrase: "ZeroCli#Classroom2026!".into(),
+            uninstall_argon2_hash: Some("$argon2id$v=19$m=19456,t=2,p=1$salt$hash".into()),
+            created_at_unix: 1_760_000_000,
+        };
+        let json = profile.to_json_pretty().unwrap();
+        std::fs::write(dir.join(DEPLOY_CONFIG_FILENAME), &json).unwrap();
+
+        let loaded = StudentDeployProfile::load_from_dir(&dir)
+            .unwrap()
+            .expect("deploy config must load");
+        assert_eq!(loaded, profile);
+
+        let dpapi_file = dir.join("secrets.dpapi");
+        loaded.seal_to_dpapi(&dpapi_file).unwrap();
+        let unsealed = load_secret_config(&dpapi_file).unwrap().unwrap();
+        assert_eq!(unsealed.classroom_id, "LAB-02");
+        assert_eq!(unsealed.teacher_ip, "192.168.1.25:49200");
+        assert_eq!(unsealed.classroom_passphrase, "ZeroCli#Classroom2026!");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

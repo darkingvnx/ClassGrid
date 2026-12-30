@@ -691,6 +691,21 @@ export class MockClassGridAdapter implements IClassGridBridge {
       classroomId: payload.classroomId || lic.classroomId,
     };
   }
+  async getLocalHwid() {
+    return {
+      activationCode: 'CGHW1.DEMO-PREVIEW-MODE-RUN-WINDOWS-APP-TO-GET-REAL-HWID',
+      requestCode: 'REQ1.DEMO0001.DEMO0002.DEMO0003',
+      hostname: 'TEACHER-DEMO-PC',
+    };
+  }
+  async exportStudentDeployPackage() {
+    return {
+      folderPath: 'C:\\Users\\Teacher\\Documents\\ClassGrid_Student_Deploy',
+      configPath: 'C:\\Users\\Teacher\\Documents\\ClassGrid_Student_Deploy\\classgrid-deploy.cfg',
+      teacherIp: '192.168.1.10:49200',
+      classroomId: 'LAB-01',
+    };
+  }
 
   onStudentsUpdated(cb: (s: StudentNode[]) => void): Unsubscribe {
     this.studentListeners.add(cb);

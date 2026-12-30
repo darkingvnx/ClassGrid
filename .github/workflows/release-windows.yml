@@ -57,12 +57,19 @@ jobs:
             -d BinDir="target\release" `
             -o "dist-msi\ClassGridStudent_1.0.0_x64.msi"
 
-      - name: Build Commercial EduClean Pro UI & Tauri v2 Desktop Installer
+      - name: Build Commercial EduClean Pro UI & Tauri v2 Teacher Console
         shell: pwsh
         run: |
           npm --prefix apps/teacher-console/ui ci
           npm --prefix apps/teacher-console/ui run build
           Push-Location apps/teacher-console/src-tauri
+          npx --yes @tauri-apps/cli@2 build
+          Pop-Location
+
+      - name: Build ClassGrid License Studio (Vendor Zero-CLI Desktop GUI)
+        shell: pwsh
+        run: |
+          Push-Location tools/license-studio/src-tauri
           npx --yes @tauri-apps/cli@2 build
           Pop-Location
 
@@ -90,15 +97,17 @@ jobs:
           }
           Remove-Item -Force $pfxPath
 
-      - name: Stage Clean Flat Teacher & Student Release Folders
+      - name: Stage Clean Flat Teacher, Student & Vendor Studio Release Folders
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path release-teacher, release-student | Out-Null
+          New-Item -ItemType Directory -Force -Path release-teacher, release-student, release-vendor-studio | Out-Null
           Copy-Item "apps\teacher-console\src-tauri\target\release\bundle\nsis\*.exe" release-teacher\
           Copy-Item "apps\teacher-console\src-tauri\target\release\bundle\msi\*.msi" release-teacher\
           Copy-Item "dist-msi\ClassGridStudent_1.0.0_x64.msi" release-student\
-          Copy-Item "target\release\license-generator.exe" release-student\
-          Get-FileHash release-teacher\*, release-student\* -Algorithm SHA256 | Format-Table -AutoSize | Out-File -FilePath SHA256SUMS.txt -Encoding utf8
+          Copy-Item "tools\license-studio\src-tauri\target\release\bundle\nsis\*.exe" release-vendor-studio\
+          Copy-Item "tools\license-studio\src-tauri\target\release\classgrid-license-studio.exe" release-vendor-studio\
+          Copy-Item "target\release\license-generator.exe" release-vendor-studio\
+          Get-FileHash release-teacher\*, release-student\*, release-vendor-studio\* -Algorithm SHA256 | Format-Table -AutoSize | Out-File -FilePath SHA256SUMS.txt -Encoding utf8
           Move-Item -Force SHA256SUMS.txt release-student\SHA256SUMS.txt
 
       - name: Upload 1. Teacher Console Installer (Windows x64)
@@ -107,8 +116,14 @@ jobs:
           name: 1-ClassGrid-Teacher-Installer-x64
           path: release-teacher/
 
-      - name: Upload 2. Student Agent MSI & License Tool (Windows x64)
+      - name: Upload 2. Student Agent MSI (Windows x64)
         uses: actions/upload-artifact@v4
         with:
           name: 2-ClassGrid-Student-Agent-x64
           path: release-student/
+
+      - name: Upload 3. Vendor License Studio GUI (Private - Owner Only)
+        uses: actions/upload-artifact@v4
+        with:
+          name: 3-ClassGrid-Vendor-License-Studio-x64
+          path: release-vendor-studio/

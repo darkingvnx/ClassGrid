@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { CheckCircle2, KeyRound, Lock, ShieldCheck, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { CheckCircle2, Copy, FolderOutput, KeyRound, Lock, ShieldCheck, Upload, X } from 'lucide-react';
 import type { LicenseStatus } from '../api/types';
 
 export interface CommercialSetupPayload {
@@ -12,6 +12,9 @@ export interface CommercialSetupPayload {
 interface FirstRunSetupModalProps {
   open: boolean;
   license: LicenseStatus | null;
+  hwidCode?: string;
+  onCopyHwid?: () => void;
+  onExportStudentDeploy?: () => Promise<void>;
   onSave: (payload: CommercialSetupPayload) => Promise<void>;
   onClose: () => void;
 }
@@ -19,6 +22,9 @@ interface FirstRunSetupModalProps {
 export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
   open,
   license,
+  hwidCode,
+  onCopyHwid,
+  onExportStudentDeploy,
   onSave,
   onClose,
 }) => {
@@ -28,6 +34,8 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
   const [licenseToken, setLicenseToken] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -37,6 +45,19 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
   }, [open, license?.classroomId]);
 
   if (!open) return null;
+
+  const handleLoadLicenseFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = String(reader.result ?? '').trim();
+      setLicenseToken(content);
+      setError(null);
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -78,7 +99,7 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
       <form
         onSubmit={handleSubmit}
         onMouseDown={(e) => e.stopPropagation()}
-        className="w-[520px] max-w-[94vw] rounded-[10px] border p-4 flex flex-col gap-3"
+        className="w-[560px] max-w-[95vw] rounded-[10px] border p-4 flex flex-col gap-3"
         style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-strong)' }}
       >
         <div className="flex items-center justify-between border-b pb-2.5" style={{ borderColor: 'var(--border-subtle)' }}>
@@ -114,6 +135,30 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
             <span className="px-2 py-0.5 rounded-[4px] text-[10.5px] font-mono bg-[#10b981]/15 text-[#10b981] shrink-0">
               DPAPI SEALED
             </span>
+          </div>
+        )}
+
+        {hwidCode && (
+          <div
+            className="p-2.5 rounded-[8px] border flex items-center justify-between gap-2 text-[11.5px]"
+            style={{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="min-w-0">
+              <div className="text-[10.5px] font-medium text-[var(--text-secondary)]">
+                Mã phần cứng máy Giáo viên (gửi cho nhà cung cấp để cấp Key khóa máy):
+              </div>
+              <div className="font-mono text-[11px] truncate select-text text-[var(--text-primary)] mt-0.5">
+                {hwidCode}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="cg-btn h-7 px-2 text-[11.5px] shrink-0"
+              onClick={onCopyHwid}
+            >
+              <Copy size={12} />
+              <span>Copy HWID</span>
+            </button>
           </div>
         )}
 
@@ -155,21 +200,38 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
               type="password"
               value={passphrase}
               onChange={(e) => setPassphrase(e.target.value)}
-              placeholder="Tối thiểu 8 ký tự (khớp với khóa trên máy học sinh)"
+              placeholder="Tối thiểu 8 ký tự (ví dụ: Lab01#ClassGrid2026!)"
               className="cg-input select-text"
             />
           </label>
 
-          <label className="flex flex-col gap-1">
-            <span className="text-[11.5px] font-medium text-[var(--text-secondary)] inline-flex items-center gap-1">
-              <KeyRound size={11} />
-              Nhập Key bản quyền Offline (.cglic — Xác thực Ed25519 nhúng cứng)
-            </span>
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center justify-between">
+              <span className="text-[11.5px] font-medium text-[var(--text-secondary)] inline-flex items-center gap-1">
+                <KeyRound size={11} />
+                Key bản quyền Offline (.cglic — Xác thực Ed25519 nhúng cứng)
+              </span>
+              <button
+                type="button"
+                className="cg-btn h-6 px-2 text-[11px]"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Upload size={11} />
+                <span>Chọn file .cglic...</span>
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".cglic,.txt"
+                onChange={handleLoadLicenseFile}
+                className="hidden"
+              />
+            </div>
             <textarea
               rows={2}
               value={licenseToken}
               onChange={(e) => setLicenseToken(e.target.value)}
-              placeholder="CG1.eyJ2ZXJzaW9uIjoxLC... (để trống nếu giữ nguyên key hiện tại)"
+              placeholder="Bấm 'Chọn file .cglic...' hoặc dán chuỗi CG1.... vào đây"
               className="w-full p-2 rounded-[6px] font-mono text-[11.5px] border outline-none select-text"
               style={{
                 backgroundColor: 'var(--bg-base)',
@@ -177,7 +239,7 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
                 color: 'var(--text-primary)',
               }}
             />
-          </label>
+          </div>
         </div>
 
         {error && (
@@ -189,10 +251,32 @@ export const FirstRunSetupModal: React.FC<FirstRunSetupModalProps> = ({
           </div>
         )}
 
-        <div className="flex items-center justify-between pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-          <span className="text-[11px] text-[var(--text-muted)]">
-            Lưu tại %LOCALAPPDATA%\ClassGrid\secrets.dpapi
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+          {onExportStudentDeploy ? (
+            <button
+              type="button"
+              className="cg-btn text-[11.5px]"
+              disabled={exporting || saving}
+              onClick={async () => {
+                setError(null);
+                setExporting(true);
+                try {
+                  await onExportStudentDeploy();
+                } catch (err) {
+                  setError(typeof err === 'string' ? err : err instanceof Error ? err.message : 'Xuất gói cài thất bại.');
+                } finally {
+                  setExporting(false);
+                }
+              }}
+            >
+              <FolderOutput size={13} />
+              <span>{exporting ? 'Đang xuất...' : 'Xuất file cài Máy Học sinh (0 lệnh)'}</span>
+            </button>
+          ) : (
+            <span className="text-[11px] text-[var(--text-muted)]">
+              Lưu tại %LOCALAPPDATA%\ClassGrid\secrets.dpapi
+            </span>
+          )}
           <div className="flex gap-2">
             <button type="button" className="cg-btn" onClick={onClose} disabled={saving}>
               Đóng

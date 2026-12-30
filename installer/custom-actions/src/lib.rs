@@ -10,6 +10,7 @@
 //!    and returns `ERROR_SUCCESS (0)` so Windows Installer cleanly stops & removes the agent.
 //! 5. If invalid or empty: returns `ERROR_INSTALL_USEREXIT (1602)` so MSI aborts immediately.
 
+use classgrid_sys::dpapi_store::StudentDeployProfile;
 use classgrid_sys::self_protect::verify_uninstall_password;
 
 pub const MSI_ERROR_SUCCESS: u32 = 0;
@@ -35,17 +36,25 @@ pub fn authorize_uninstall_attempt(candidate_password: &str, stored_argon2_hash:
     }
 }
 
+/// Pure helper used by `LoadDeployConfigOnInstall`: looks for `classgrid-deploy.cfg`
+/// next to the `.msi` file path (`OriginalDatabase`) and parses it if present.
+pub fn find_deploy_profile_next_to_msi(msi_path: &str) -> Option<StudentDeployProfile> {
+    let dir = std::path::Path::new(msi_path).parent()?;
+    StudentDeployProfile::load_from_dir(dir).ok().flatten()
+}
+
 #[cfg(windows)]
 mod win_msi {
     use super::{
-        authorize_uninstall_attempt, MSI_ERROR_INSTALL_USEREXIT, MSI_ERROR_SUCCESS,
-        UNINSTALL_HASH_REG_SUBKEY, UNINSTALL_HASH_REG_VALUE,
+        authorize_uninstall_attempt, find_deploy_profile_next_to_msi, MSI_ERROR_INSTALL_USEREXIT,
+        MSI_ERROR_SUCCESS, UNINSTALL_HASH_REG_SUBKEY, UNINSTALL_HASH_REG_VALUE,
     };
+    use classgrid_sys::dpapi_store::{default_secret_store_path, StudentDeployProfile};
     use classgrid_sys::service_scm::win_scm::apply_service_dacl;
     use windows::core::{PCWSTR, PWSTR};
     use windows::Win32::Foundation::ERROR_MORE_DATA;
     use windows::Win32::System::ApplicationInstallationAndServicing::{
-        MsiGetPropertyW, MSIHANDLE,
+        MsiGetPropertyW, MsiSetPropertyW, MSIHANDLE,
     };
     use windows::Win32::System::Registry::{
         RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ,
@@ -76,6 +85,18 @@ mod win_msi {
                 return String::new();
             }
             String::from_utf16_lossy(&buf[..out_len as usize])
+        }
+    }
+
+    fn set_msi_property(h_install: MSIHANDLE, name: &str, value: &str) {
+        let name_w: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+        let val_w: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe {
+            let _ = MsiSetPropertyW(
+                h_install,
+                PCWSTR(name_w.as_ptr()),
+                PCWSTR(val_w.as_ptr()),
+            );
         }
     }
 
@@ -121,6 +142,51 @@ mod win_msi {
         }
     }
 
+    /// Immediate Custom Action (runs during fresh install):
+    /// Reads `classgrid-deploy.cfg` located next to `ClassGridStudent_1.0.0_x64.msi`
+    /// (exported with 1 click from Teacher Console) and populates `TEACHER_IP`, `CLASSROOM_ID`,
+    /// `UNINSTALL_HASH`, plus passes the JSON profile to `SealDeploySecretsOnInstall`.
+    #[no_mangle]
+    pub extern "system" fn LoadDeployConfigOnInstall(h_install: u32) -> u32 {
+        let handle = MSIHANDLE(h_install);
+        let msi_db = read_msi_property(handle, "OriginalDatabase");
+        if let Some(profile) = find_deploy_profile_next_to_msi(&msi_db) {
+            let cur_teacher = read_msi_property(handle, "TEACHER_IP");
+            if cur_teacher.is_empty() || cur_teacher.eq_ignore_ascii_case("auto") {
+                set_msi_property(handle, "TEACHER_IP", &profile.teacher_ip);
+            }
+            let cur_room = read_msi_property(handle, "CLASSROOM_ID");
+            if cur_room.is_empty() || cur_room == "LAB-01" {
+                set_msi_property(handle, "CLASSROOM_ID", &profile.classroom_id);
+            }
+            let cur_hash = read_msi_property(handle, "UNINSTALL_HASH");
+            if cur_hash.is_empty() {
+                if let Some(ref hash) = profile.uninstall_argon2_hash {
+                    set_msi_property(handle, "UNINSTALL_HASH", hash);
+                }
+            }
+            if let Ok(json) = profile.to_json_pretty() {
+                set_msi_property(handle, "SealDeploySecretsOnInstall", &json);
+            }
+        }
+        MSI_ERROR_SUCCESS
+    }
+
+    /// Deferred Elevated (`Impersonate="no"`) Custom Action (runs BEFORE `StartServices`):
+    /// Seals `CustomActionData` (the `StudentDeployProfile` JSON) directly into
+    /// `C:\ProgramData\ClassGrid\secrets.dpapi` via Windows DPAPI so `ClassGridService`
+    /// boots fully encrypted with zero PowerShell commands.
+    #[no_mangle]
+    pub extern "system" fn SealDeploySecretsOnInstall(h_install: u32) -> u32 {
+        let payload = read_msi_property(MSIHANDLE(h_install), "CustomActionData");
+        if !payload.trim().is_empty() {
+            if let Ok(profile) = StudentDeployProfile::from_json_str(&payload) {
+                let _ = profile.seal_to_dpapi(&default_secret_store_path());
+            }
+        }
+        MSI_ERROR_SUCCESS
+    }
+
     /// Windows Installer exported Custom Action entry point.
     #[no_mangle]
     pub extern "system" fn VerifyUninstallPassword(h_install: u32) -> u32 {
@@ -151,6 +217,7 @@ mod win_msi {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use classgrid_sys::dpapi_store::DEPLOY_CONFIG_FILENAME;
     use classgrid_sys::self_protect::hash_uninstall_password;
 
     #[test]
@@ -171,5 +238,30 @@ mod tests {
         );
         // Unprotected dev install allows uninstall
         assert_eq!(authorize_uninstall_attempt("", None), MSI_ERROR_SUCCESS);
+    }
+
+    #[test]
+    fn loads_deploy_config_sitting_next_to_msi() {
+        let dir = std::env::temp_dir().join(format!("cg_msi_cfg_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let profile = StudentDeployProfile {
+            version: 1,
+            classroom_id: "LAB-09".into(),
+            teacher_ip: "10.0.0.5:49200".into(),
+            classroom_passphrase: "StrongKey#2026!".into(),
+            uninstall_argon2_hash: Some("$argon2id$v=19$m=19456,t=2,p=1$s$h".into()),
+            created_at_unix: 1_760_000_001,
+        };
+        std::fs::write(
+            dir.join(DEPLOY_CONFIG_FILENAME),
+            profile.to_json_pretty().unwrap(),
+        )
+        .unwrap();
+        let fake_msi = dir.join("ClassGridStudent_1.0.0_x64.msi");
+        let found = find_deploy_profile_next_to_msi(fake_msi.to_str().unwrap())
+            .expect("must detect classgrid-deploy.cfg next to MSI");
+        assert_eq!(found.classroom_id, "LAB-09");
+        assert_eq!(found.teacher_ip, "10.0.0.5:49200");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -51,6 +51,63 @@ impl HwidComponents {
             &self.disk_hash[..16]
         )
     }
+
+    /// Encodes all 3 exact SHA-256 component hashes into a lossless single-line code (`CGHW1.<b64>`)
+    /// so the customer can copy-paste from Teacher Console and the vendor can issue a 2-of-3 fuzzy HWID license.
+    pub fn to_activation_code(&self) -> String {
+        use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+        let joined = format!(
+            "{}:{}:{}",
+            self.motherboard_hash, self.cpu_hash, self.disk_hash
+        );
+        format!("CGHW1.{}", URL_SAFE_NO_PAD.encode(joined.as_bytes()))
+    }
+
+    /// Decodes a lossless `CGHW1.<b64>` code produced by [`Self::to_activation_code`].
+    pub fn from_activation_code(code: &str) -> Result<Self, String> {
+        use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+        let trimmed = code.trim();
+        let encoded = trimmed
+            .strip_prefix("CGHW1.")
+            .ok_or_else(|| "Mã phần cứng phải bắt đầu bằng CGHW1.".to_string())?;
+        let raw = URL_SAFE_NO_PAD
+            .decode(encoded)
+            .map_err(|e| format!("Mã CGHW1 không hợp lệ (Base64): {e}"))?;
+        let text = String::from_utf8(raw)
+            .map_err(|e| format!("Mã CGHW1 không hợp lệ (UTF-8): {e}"))?;
+        let parts: Vec<&str> = text.split(':').collect();
+        if parts.len() != 3 || parts.iter().any(|p| p.len() != 64) {
+            return Err("Mã CGHW1 phải chứa đúng 3 thành phần SHA-256".to_string());
+        }
+        Ok(Self {
+            motherboard_hash: parts[0].to_string(),
+            cpu_hash: parts[1].to_string(),
+            disk_hash: parts[2].to_string(),
+        })
+    }
+
+    /// Parses a user-supplied HWID specification into the 3-element array embedded in `LicensePayload`:
+    /// - `"wildcard"` or `"*"` or empty -> `["*", "*", "*"]`
+    /// - `"local"` -> local machine's HWID
+    /// - `"CGHW1.<b64>"` -> lossless activation code copied from Teacher Console
+    /// - `"mb,cpu,disk"` -> raw component identifiers hashed via `from_raw`
+    pub fn parse_hwid_spec(spec: &str) -> Result<[String; 3], String> {
+        let trimmed = spec.trim();
+        if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("wildcard") || trimmed == "*" {
+            return Ok(["*".into(), "*".into(), "*".into()]);
+        }
+        if trimmed.eq_ignore_ascii_case("local") {
+            return Ok(collect_local_hwid().to_array());
+        }
+        if trimmed.starts_with("CGHW1.") {
+            return Ok(Self::from_activation_code(trimmed)?.to_array());
+        }
+        let parts: Vec<&str> = trimmed.split(',').collect();
+        if parts.len() == 3 {
+            return Ok(Self::from_raw(parts[0], parts[1], parts[2]).to_array());
+        }
+        Err("Định dạng HWID không hợp lệ. Dùng 'wildcard', 'local', 'CGHW1....' hoặc 'mb,cpu,disk'.".into())
+    }
 }
 
 /// Collects local hardware fingerprints on Windows (SMBIOS/MachineGuid/CPU/Volume)

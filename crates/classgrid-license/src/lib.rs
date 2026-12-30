@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 pub use embedded_key::{
-    embedded_vendor_verifying_key, format_masked_key_for_release, mask_vendor_key_const,
-    resolve_vendor_verifying_key,
+    embedded_vendor_verifying_key, format_masked_key_for_release, format_pubkey_rust_array,
+    mask_vendor_key_const, render_embedded_key_rs_source, resolve_vendor_verifying_key,
 };
 pub use hwid::{collect_local_hwid, HwidComponents};
 pub use seat_manager::{

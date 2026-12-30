@@ -153,6 +153,15 @@ export class TauriClassGridAdapter implements IClassGridBridge {
     uninstallPassword: string;
     licenseToken: string;
   }) => tauriInvoke<LicenseStatus>('save_commercial_setup', { payload });
+  getLocalHwid = () =>
+    tauriInvoke<{ activationCode: string; requestCode: string; hostname: string }>('get_local_hwid');
+  exportStudentDeployPackage = () =>
+    tauriInvoke<{
+      folderPath: string;
+      configPath: string;
+      teacherIp: string;
+      classroomId: string;
+    }>('export_student_deploy_package');
 
   onStudentsUpdated = (cb: (s: StudentNode[]) => void) =>
     tauriListen<StudentNode[]>('classgrid://students-updated', cb);

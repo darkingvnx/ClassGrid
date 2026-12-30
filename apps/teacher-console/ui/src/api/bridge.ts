@@ -87,6 +87,13 @@ export interface IClassGridBridge {
     uninstallPassword: string;
     licenseToken: string;
   }): Promise<LicenseStatus>;
+  getLocalHwid(): Promise<{ activationCode: string; requestCode: string; hostname: string }>;
+  exportStudentDeployPackage(): Promise<{
+    folderPath: string;
+    configPath: string;
+    teacherIp: string;
+    classroomId: string;
+  }>;
 
   // --- Real-time Event Streams (khớp Tauri listen()) ---
   onStudentsUpdated(cb: (students: StudentNode[]) => void): Unsubscribe;

@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ClassGrid License Studio</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --surface-alt: #f1f5f9;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-sub: #475569;
+      --text-muted: #64748b;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --accent-soft: #eff6ff;
+      --success: #059669;
+      --success-soft: #ecfdf5;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+      --warn: #d97706;
+      --warn-soft: #fffbeb;
+      --radius: 8px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; width: 100%;
+      font-family: var(--font-sans); font-size: 13px; color: var(--text);
+      background: var(--bg); overflow: hidden;
+    }
+    .app { display: flex; height: 100vh; width: 100vw; }
+    .sidebar {
+      width: 240px; flex-shrink: 0; background: var(--surface);
+      border-right: 1px solid var(--border); display: flex; flex-direction: column;
+      padding: 16px 12px; gap: 6px;
+    }
+    .brand {
+      display: flex; align-items: center; gap: 10px;
+      padding: 4px 8px 14px; border-bottom: 1px solid var(--border); margin-bottom: 6px;
+    }
+    .brand-icon {
+      width: 32px; height: 32px; border-radius: 8px; background: var(--accent);
+      color: #fff; display: flex; align-items: center; justify-content: center;
+      font-weight: 700; font-size: 15px; flex-shrink: 0;
+    }
+    .brand h1 { margin: 0; font-size: 14px; font-weight: 700; letter-spacing: -0.01em; }
+    .brand p { margin: 2px 0 0; font-size: 11px; color: var(--text-muted); }
+
+    .nav-btn {
+      display: flex; align-items: center; gap: 10px; width: 100%;
+      padding: 9px 11px; border-radius: 7px; border: 1px solid transparent;
+      background: transparent; color: var(--text-sub); font-size: 12.5px;
+      font-weight: 500; cursor: pointer; text-align: left; transition: all 0.12s;
+    }
+    .nav-btn:hover { background: var(--surface-alt); color: var(--text); }
+    .nav-btn.active {
+      background: var(--accent-soft); color: var(--accent);
+      border-color: rgba(37, 99, 235, 0.2); font-weight: 600;
+    }
+    .nav-badge {
+      margin-left: auto; font-size: 10px; font-family: var(--font-mono);
+      padding: 1px 6px; border-radius: 99px; background: var(--surface-alt); color: var(--text-muted);
+    }
+    .sidebar-footer {
+      margin-top: auto; padding: 10px; border-radius: 7px;
+      background: var(--warn-soft); border: 1px solid rgba(217, 119, 6, 0.25);
+      font-size: 11px; color: #92400e; line-height: 1.45;
+    }
+
+    .main {
+      flex: 1; overflow-y: auto; padding: 22px 26px; display: flex; flex-direction: column; gap: 16px;
+    }
+    .tab-pane { display: none; flex-direction: column; gap: 14px; max-width: 780px; }
+    .tab-pane.active { display: flex; }
+
+    .page-title { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+    .page-sub { margin: 3px 0 0; font-size: 12.5px; color: var(--text-sub); }
+
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .card-title {
+      font-size: 13px; font-weight: 600; margin: 0;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 11.5px; font-weight: 600; color: var(--text-sub); display: flex; align-items: center; justify-content: space-between; }
+    input[type="text"], input[type="number"], input[type="password"], select, textarea {
+      width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border-strong);
+      background: var(--bg); color: var(--text); font-family: var(--font-sans); font-size: 12.5px; outline: none;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent); background: #fff; }
+    .mono { font-family: var(--font-mono) !important; font-size: 11.5px !important; }
+
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      height: 32px; padding: 0 12px; border-radius: 6px; font-size: 12.5px; font-weight: 500;
+      cursor: pointer; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+      transition: all 0.12s;
+    }
+    .btn:hover { background: var(--surface-alt); }
+    .btn-sm { height: 26px; padding: 0 9px; font-size: 11.5px; }
+    .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-success { background: var(--success); color: #fff; border-color: var(--success); font-weight: 600; }
+    .btn-pill { height: 26px; padding: 0 10px; border-radius: 99px; font-size: 11.5px; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .alert {
+      padding: 10px 12px; border-radius: 7px; font-size: 12px; line-height: 1.5; border: 1px solid;
+    }
+    .alert-ok { background: var(--success-soft); border-color: rgba(5, 150, 105, 0.3); color: #065f46; }
+    .alert-err { background: var(--danger-soft); border-color: rgba(220, 38, 38, 0.3); color: #991b1b; }
+    .alert-warn { background: var(--warn-soft); border-color: rgba(217, 119, 6, 0.3); color: #92400e; }
+    .alert-info { background: var(--accent-soft); border-color: rgba(37, 99, 235, 0.25); color: #1e40af; }
+    .hidden { display: none !important; }
+
+    .kv-grid { display: grid; grid-template-columns: 150px 1fr; gap: 6px 12px; font-size: 12px; }
+    .kv-k { color: var(--text-muted); font-weight: 500; }
+    .kv-v { color: var(--text); font-weight: 600; word-break: break-all; }
+
+    .toast {
+      position: fixed; bottom: 16px; right: 18px; z-index: 999;
+      padding: 9px 14px; border-radius: 7px; font-size: 12px; font-weight: 500;
+      background: #0f172a; color: #fff; box-shadow: 0 8px 24px rgba(15,23,42,0.22);
+      opacity: 0; transform: translateY(8px); transition: all 0.18s; pointer-events: none;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">CG</div>
+        <div>
+          <h1>License Studio</h1>
+          <p>ClassGrid Vendor • 0% CLI</p>
+        </div>
+      </div>
+
+      <button class="nav-btn active" data-tab="issue">
+        <span>🔑 Cấp Key Bản Quyền</span>
+        <span class="nav-badge">.cglic</span>
+      </button>
+      <button class="nav-btn" data-tab="vendor">
+        <span>🛡️ Khóa Gốc Nhà Cung Cấp</span>
+        <span class="nav-badge">Ed25519</span>
+      </button>
+      <button class="nav-btn" data-tab="verify">
+        <span>✅ Kiểm Tra Key Khách</span>
+      </button>
+      <button class="nav-btn" data-tab="tools">
+        <span>🧰 Ký Số .pfx &amp; Argon2id</span>
+      </button>
+
+      <div class="sidebar-footer">
+        <strong>Bảo mật tuyệt đối:</strong><br />
+        Ứng dụng này chỉ dành riêng cho <strong>nhà phát hành</strong> (không gửi cho khách hàng). Luôn giữ bí mật file <code>vendor_ed25519.key</code>!
+      </div>
+    </aside>
+
+    <main class="main">
+      <!-- ============================================================== -->
+      <!-- TAB 1: ISSUE CUSTOMER LICENSE (.cglic)                         -->
+      <!-- ============================================================== -->
+      <section id="tab-issue" class="tab-pane active">
+        <div>
+          <h2 class="page-title">Cấp Key Bản Quyền Offline (.cglic) cho Khách Hàng</h2>
+          <p class="page-sub">Chọn file khóa bí mật của bạn, điền thông tin trường học và xuất file <code>.cglic</code> gửi thẳng cho giáo viên (không cần gõ lệnh).</p>
+        </div>
+
+        <div class="card">
+          <div class="field">
+            <label>
+              <span>1. Khóa bí mật nhà cung cấp (<code>vendor_ed25519.key</code>)</span>
+              <button type="button" class="btn btn-sm" id="btn-pick-sk">📂 Chọn file vendor_ed25519.key...</button>
+              <input type="file" id="file-sk" accept=".key,.txt" class="hidden" />
+            </label>
+            <input type="password" id="issue-sk" class="mono" placeholder="Bấm 'Chọn file vendor_ed25519.key...' hoặc tạo ở mục Khóa Gốc bên trái" />
+          </div>
+
+          <div class="grid-2">
+            <div class="field">
+              <label><span>2. Tên Trường / Đơn vị / Phòng máy</span></label>
+              <input type="text" id="issue-org" placeholder="VD: THPT Nguyen Trai - Phong May 01" value="THPT Nguyen Trai - Lab 01" />
+            </div>
+            <div class="field">
+              <label><span>3. Phiên bản (Edition)</span></label>
+              <select id="issue-edition">
+                <option value="PRO" selected>PRO (Đầy đủ tính năng 1-to-80)</option>
+                <option value="ENTERPRISE">ENTERPRISE (Đa phòng máy &amp; GPO)</option>
+                <option value="TRIAL">TRIAL (Dùng thử)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="field">
+              <label><span>4. Số lượng máy Học sinh tối đa</span></label>
+              <input type="number" id="issue-seats" min="1" max="2000" value="80" />
+              <div class="row">
+                <button type="button" class="btn btn-pill seat-preset" data-seats="40">40 máy</button>
+                <button type="button" class="btn btn-pill seat-preset" data-seats="80">80 máy</button>
+                <button type="button" class="btn btn-pill seat-preset" data-seats="100">100 máy</button>
+                <button type="button" class="btn btn-pill seat-preset" data-seats="200">200 máy</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label><span>5. Thời hạn bản quyền (0 = Vĩnh viễn)</span></label>
+              <input type="number" id="issue-days" min="0" max="36500" value="0" />
+              <div class="row">
+                <button type="button" class="btn btn-pill days-preset" data-days="0">Vĩnh viễn</button>
+                <button type="button" class="btn btn-pill days-preset" data-days="30">30 ngày</button>
+                <button type="button" class="btn btn-pill days-preset" data-days="365">1 năm</button>
+                <button type="button" class="btn btn-pill days-preset" data-days="1095">3 năm</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label><span>6. Khóa phần cứng Máy Giáo viên (HWID — khớp mờ 2/3 linh kiện)</span></label>
+            <div class="row">
+              <label style="font-weight:500;cursor:pointer;"><input type="radio" name="hwid-mode" value="wildcard" checked /> Không khóa máy (Wildcard — dùng test hoặc Site License)</label>
+              <label style="font-weight:500;cursor:pointer;"><input type="radio" name="hwid-mode" value="custom" /> Khóa theo mã máy Giáo viên gửi (<code>CGHW1....</code>)</label>
+            </div>
+            <input type="text" id="issue-hwid" class="mono hidden" placeholder="Dán chuỗi CGHW1.... giáo viên bấm 'Copy HWID' gửi qua Zalo/Email" />
+          </div>
+
+          <div class="row" style="justify-content: space-between; padding-top: 4px;">
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-sub);cursor:pointer;">
+              <input type="checkbox" id="issue-save-disk" checked />
+              Tự động lưu file <code>.cglic</code> vào <code>Documents\ClassGrid_Issued_Licenses</code>
+            </label>
+            <button type="button" class="btn btn-primary" id="btn-issue">✨ Tạo &amp; Ký Key Bản Quyền (.cglic)</button>
+          </div>
+        </div>
+
+        <div id="issue-error" class="alert alert-err hidden"></div>
+
+        <div id="issue-result" class="card hidden">
+          <div class="card-title">
+            <span style="color:var(--success);">✅ Đã phát hành Key bản quyền thành công!</span>
+            <div class="row">
+              <button type="button" class="btn btn-sm" id="btn-copy-lic">📋 Copy chuỗi Key</button>
+              <button type="button" class="btn btn-sm" id="btn-download-lic">💾 Tải file .cglic</button>
+              <button type="button" class="btn btn-sm hidden" id="btn-open-lic-dir">📂 Mở thư mục lưu</button>
+            </div>
+          </div>
+          <div id="issue-meta" class="kv-grid"></div>
+          <textarea id="issue-token-out" rows="3" readonly class="mono"></textarea>
+        </div>
+      </section>
+
+      <!-- ============================================================== -->
+      <!-- TAB 2: VENDOR ROOT KEYPAIR & EMBEDDED_KEY.RS GENERATOR         -->
+      <!-- ============================================================== -->
+      <section id="tab-vendor" class="tab-pane">
+        <div>
+          <h2 class="page-title">Tạo Khóa Gốc Nhà Cung Cấp (Ed25519) &amp; Xuất <code>embedded_key.rs</code></h2>
+          <p class="page-sub">Chỉ cần tạo <strong>1 lần duy nhất</strong> trước khi bán thương mại. Tự động tạo sẵn file <code>embedded_key.rs</code> (0 dòng PowerShell!).</p>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>Tạo cặp khóa gốc Ed25519 mới</span>
+            <button type="button" class="btn btn-primary" id="btn-gen-vendor">🛡️ Tạo cặp khóa gốc &amp; Xuất embedded_key.rs</button>
+          </div>
+          <div class="alert alert-info">
+            <strong>Quy trình 3 bước không cần dòng lệnh:</strong><br />
+            1. Bấm nút <strong>Tạo cặp khóa gốc</strong> → phần mềm tự lưu 3 file vào <code>Documents\ClassGrid_VendorKeys</code>.<br />
+            2. Chép đè file <code>embedded_key.rs</code> vừa tạo vào <code>crates/classgrid-license/src/embedded_key.rs</code> rồi commit &amp; push lên GitHub để build bản cài đặt mang chữ ký của riêng bạn.<br />
+            3. Cất giữ <code>vendor_ed25519.key</code> thật an toàn (USB ngoại tuyến) và dùng ở Tab <strong>Cấp Key Bản Quyền</strong> để bán cho khách!
+          </div>
+        </div>
+
+        <div id="vendor-error" class="alert alert-err hidden"></div>
+
+        <div id="vendor-result" class="card hidden">
+          <div class="card-title">
+            <span style="color:var(--success);">✅ Đã tạo cặp khóa gốc thành công!</span>
+            <div class="row">
+              <button type="button" class="btn btn-sm" id="btn-open-vendor-dir">📂 Mở thư mục chứa khóa</button>
+              <button type="button" class="btn btn-sm btn-success" id="btn-use-sk-now">➡️ Dùng khóa này cấp Key ngay</button>
+            </div>
+          </div>
+          <div id="vendor-paths" class="kv-grid"></div>
+          <div class="field">
+            <label>
+              <span>Mảng 32 byte Public Key (đã tự nhúng sẵn vào file <code>embedded_key.rs</code>):</span>
+              <button type="button" class="btn btn-sm" id="btn-copy-rust-arr">📋 Copy mảng Rust</button>
+            </label>
+            <textarea id="vendor-rust-arr" rows="4" readonly class="mono"></textarea>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>Chuyển file <code>vendor_ed25519.pub</code> có sẵn → <code>embedded_key.rs</code></span></div>
+          <div class="row">
+            <button type="button" class="btn btn-sm" id="btn-pick-pub-convert">📂 Chọn file vendor_ed25519.pub...</button>
+            <input type="file" id="file-pub-convert" accept=".pub,.txt" class="hidden" />
+            <span style="font-size:11.5px;color:var(--text-muted);">Nếu bạn đã có file .pub cũ và muốn xuất lại file <code>embedded_key.rs</code>.</span>
+          </div>
+          <textarea id="convert-out" rows="4" readonly class="mono hidden"></textarea>
+        </div>
+      </section>
+
+      <!-- ============================================================== -->
+      <!-- TAB 3: VERIFY CUSTOMER LICENSE                                 -->
+      <!-- ============================================================== -->
+      <section id="tab-verify" class="tab-pane">
+        <div>
+          <h2 class="page-title">Kiểm Tra Tính Hợp Lệ Của Key Bản Quyền (.cglic)</h2>
+          <p class="page-sub">Xác thực chữ ký số Ed25519, xem tên trường, số lượng máy và ngày hết hạn trước khi gửi cho khách.</p>
+        </div>
+
+        <div class="card">
+          <div class="field">
+            <label>
+              <span>Chuỗi hoặc file Key <code>.cglic</code> cần kiểm tra</span>
+              <button type="button" class="btn btn-sm" id="btn-pick-verify-lic">📂 Mở file .cglic...</button>
+              <input type="file" id="file-verify-lic" accept=".cglic,.txt" class="hidden" />
+            </label>
+            <textarea id="verify-token" rows="3" class="mono" placeholder="Dán chuỗi CG1.... hoặc bấm 'Mở file .cglic...'"></textarea>
+          </div>
+
+          <div class="field">
+            <label>
+              <span>Public Key đối chiếu (để trống = kiểm tra bằng khóa đang nhúng trong bản build này)</span>
+              <button type="button" class="btn btn-sm" id="btn-pick-verify-pub">📂 Chọn vendor_ed25519.pub...</button>
+              <input type="file" id="file-verify-pub" accept=".pub,.txt" class="hidden" />
+            </label>
+            <input type="text" id="verify-pub" class="mono" placeholder="Để trống nếu muốn kiểm tra khớp với bản cài đặt hiện tại" />
+          </div>
+
+          <div class="row" style="justify-content:flex-end;">
+            <button type="button" class="btn btn-primary" id="btn-verify">🔍 Xác Thực Chữ Ký Ed25519</button>
+          </div>
+        </div>
+
+        <div id="verify-output" class="hidden"></div>
+      </section>
+
+      <!-- ============================================================== -->
+      <!-- TAB 4: CODE SIGNING .PFX BASE64 & ARGON2ID HASH                -->
+      <!-- ============================================================== -->
+      <section id="tab-tools" class="tab-pane">
+        <div>
+          <h2 class="page-title">Tiện Ích Ký Số &amp; Triển Khai (0% PowerShell)</h2>
+          <p class="page-sub">Chuyển chứng chỉ Code Signing <code>.pfx</code> sang Base64 cho GitHub Secrets và tạo mã băm Argon2id cho GPO.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>1. Chuyển chứng chỉ Code Signing (<code>.pfx</code>) → Base64 cho GitHub Secrets</span>
+            <button type="button" class="btn btn-sm" id="btn-pick-pfx">📂 Chọn file .pfx...</button>
+            <input type="file" id="file-pfx" accept=".pfx,.p12" class="hidden" />
+          </div>
+          <p style="margin:0;font-size:12px;color:var(--text-sub);">
+            Xử lý hoàn toàn cục bộ trên máy bạn (không gửi file đi đâu). Sau khi chọn <code>.pfx</code>, bấm <strong>Copy Base64</strong> rồi dán vào mục <code>GitHub Repo → Settings → Secrets → CODESIGN_PFX_B64</code>.
+          </p>
+          <div id="pfx-box" class="hidden" style="display:flex;flex-direction:column;gap:8px;">
+            <div class="row" style="justify-content:space-between;">
+              <span id="pfx-info" style="font-size:12px;font-weight:600;color:var(--success);"></span>
+              <button type="button" class="btn btn-sm btn-primary" id="btn-copy-pfx">📋 Copy chuỗi CODESIGN_PFX_B64</button>
+            </div>
+            <textarea id="pfx-b64" rows="3" readonly class="mono"></textarea>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>2. Sinh mã băm Mật khẩu gỡ Agent (Argon2id <code>UNINSTALL_HASH</code>)</span></div>
+          <p style="margin:0;font-size:12px;color:var(--text-sub);">
+            Chỉ cần dùng nếu kỹ thuật viên muốn triển khai im lặng qua Active Directory GPO (cách cài thông thường đã tự động qua file <code>classgrid-deploy.cfg</code> từ Máy Giáo viên).
+          </p>
+          <div class="row">
+            <input type="password" id="argon-pwd" style="flex:1;" placeholder="Nhập mật khẩu gỡ cài đặt (tối thiểu 8 ký tự)" />
+            <button type="button" class="btn btn-primary" id="btn-hash-pwd">🔐 Sinh mã Argon2id</button>
+          </div>
+          <div id="argon-err" class="alert alert-err hidden"></div>
+          <div id="argon-box" class="hidden" style="display:flex;flex-direction:column;gap:6px;">
+            <div class="row" style="justify-content:space-between;">
+              <span style="font-size:11.5px;font-weight:600;color:var(--text-sub);">Chuỗi UNINSTALL_HASH (Argon2id):</span>
+              <button type="button" class="btn btn-sm" id="btn-copy-argon">📋 Copy Hash</button>
+            </div>
+            <input type="text" id="argon-out" readonly class="mono" />
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const invoke = (cmd, args = {}) => {
+      const api = window.__TAURI__?.core ?? window.__TAURI_INTERNALS__;
+      if (!api) return Promise.reject('Ứng dụng cần chạy dưới dạng ClassGrid License Studio trên Windows.');
+      return api.invoke(cmd, args);
+    };
+
+    const $ = (id) => document.getElementById(id);
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+    }
+
+    function copyText(text, label) {
+      if (!text) return;
+      navigator.clipboard?.writeText(text).then(() => showToast('Đã sao chép ' + label)).catch(() => showToast('Không truy cập được Clipboard'));
+    }
+
+    // Tabs
+    document.querySelectorAll('.nav-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.nav-btn').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.tab-pane').forEach((p) => p.classList.remove('active'));
+        btn.classList.add('active');
+        $('tab-' + btn.dataset.tab).classList.add('active');
+      });
+    });
+
+    // Presets
+    document.querySelectorAll('.seat-preset').forEach((b) =>
+      b.addEventListener('click', () => { $('issue-seats').value = b.dataset.seats; })
+    );
+    document.querySelectorAll('.days-preset').forEach((b) =>
+      b.addEventListener('click', () => { $('issue-days').value = b.dataset.days; })
+    );
+    document.querySelectorAll('input[name="hwid-mode"]').forEach((r) =>
+      r.addEventListener('change', () => {
+        const isCustom = document.querySelector('input[name="hwid-mode"]:checked').value === 'custom';
+        $('issue-hwid').classList.toggle('hidden', !isCustom);
+      })
+    );
+
+    // File pickers (0 CLI!)
+    function bindTextFilePicker(btnId, inputId, onLoad) {
+      $(btnId).addEventListener('click', () => $(inputId).click());
+      $(inputId).addEventListener('change', (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => onLoad(String(reader.result || '').trim(), file.name);
+        reader.readAsText(file);
+        e.target.value = '';
+      });
+    }
+
+    bindTextFilePicker('btn-pick-sk', 'file-sk', (txt, name) => {
+      $('issue-sk').value = txt;
+      showToast('Đã nạp khóa bí mật: ' + name);
+    });
+    bindTextFilePicker('btn-pick-verify-lic', 'file-verify-lic', (txt, name) => {
+      $('verify-token').value = txt;
+      showToast('Đã nạp file bản quyền: ' + name);
+    });
+    bindTextFilePicker('btn-pick-verify-pub', 'file-verify-pub', (txt, name) => {
+      $('verify-pub').value = txt;
+      showToast('Đã nạp public key: ' + name);
+    });
+    bindTextFilePicker('btn-pick-pub-convert', 'file-pub-convert', async (txt) => {
+      try {
+        const res = await invoke('convert_pub_to_embedded_rs', { publicKeyB64: txt, saveToDisk: true });
+        $('convert-out').value = res.rustByteArray;
+        $('convert-out').classList.remove('hidden');
+        showToast('Đã xuất embedded_key.rs tại: ' + res.savedPath);
+      } catch (err) {
+        showToast('Lỗi: ' + err);
+      }
+    });
+
+    // TAB 1: Issue License
+    let lastIssuedFolder = '';
+    let lastIssuedToken = '';
+    let lastIssuedOrg = 'ClassGrid';
+
+    $('btn-issue').addEventListener('click', async () => {
+      $('issue-error').classList.add('hidden');
+      $('issue-result').classList.add('hidden');
+      const isCustomHwid = document.querySelector('input[name="hwid-mode"]:checked').value === 'custom';
+      const hwidSpec = isCustomHwid ? $('issue-hwid').value.trim() : 'wildcard';
+      if (isCustomHwid && !hwidSpec) {
+        $('issue-error').textContent = 'Vui lòng dán mã phần cứng CGHW1.... từ Máy Giáo viên hoặc chọn "Không khóa máy".';
+        $('issue-error').classList.remove('hidden');
+        return;
+      }
+      try {
+        const res = await invoke('issue_customer_license', {
+          req: {
+            privateKeyB64: $('issue-sk').value.trim(),
+            org: $('issue-org').value.trim(),
+            edition: $('issue-edition').value,
+            seats: parseInt($('issue-seats').value, 10) || 80,
+            expiresDays: parseInt($('issue-days').value, 10) || 0,
+            hwidSpec,
+            saveToDisk: $('issue-save-disk').checked,
+          },
+        });
+        lastIssuedToken = res.token;
+        lastIssuedFolder = res.folderPath || '';
+        lastIssuedOrg = res.org || 'ClassGrid';
+        $('issue-token-out').value = res.token;
+        const expiryText = res.isPerpetual
+          ? 'Vĩnh viễn (Perpetual)'
+          : new Date(res.expiresAt * 1000).toLocaleDateString('vi-VN');
+        $('issue-meta').innerHTML = `
+          <div class="kv-k">Mã bản quyền:</div><div class="kv-v mono">${res.licId}</div>
+          <div class="kv-k">Đơn vị / Trường:</div><div class="kv-v">${res.org} (${res.edition})</div>
+          <div class="kv-k">Giới hạn máy con:</div><div class="kv-v">${res.maxSeats} máy học sinh</div>
+          <div class="kv-k">Thời hạn / HWID:</div><div class="kv-v">${expiryText} • ${res.isWildcardHwid ? 'Không khóa máy (Wildcard)' : 'Khóa phần cứng 2/3 HWID'}</div>
+          ${res.filePath ? `<div class="kv-k">Đã lưu file tại:</div><div class="kv-v mono">${res.filePath}</div>` : ''}
+        `;
+        $('btn-open-lic-dir').classList.toggle('hidden', !lastIssuedFolder);
+        $('issue-result').classList.remove('hidden');
+        showToast('Đã tạo Key bản quyền thành công!');
+      } catch (err) {
+        $('issue-error').textContent = String(err);
+        $('issue-error').classList.remove('hidden');
+      }
+    });
+
+    $('btn-copy-lic').addEventListener('click', () => copyText(lastIssuedToken, 'chuỗi Key bản quyền'));
+    $('btn-open-lic-dir').addEventListener('click', () => invoke('open_folder_in_explorer', { path: lastIssuedFolder }).catch(() => {}));
+    $('btn-download-lic').addEventListener('click', () => {
+      const blob = new Blob([lastIssuedToken], { type: 'text/plain;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = lastIssuedOrg.replace(/[^a-zA-Z0-9_-]+/g, '_') + '.cglic';
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    // TAB 2: Vendor Keygen
+    let lastVendorDir = '';
+    let lastVendorSk = '';
+    $('btn-gen-vendor').addEventListener('click', async () => {
+      $('vendor-error').classList.add('hidden');
+      try {
+        const res = await invoke('generate_vendor_keypair', { outDir: null });
+        lastVendorDir = res.outDir;
+        lastVendorSk = res.privateKeyB64;
+        $('vendor-paths').innerHTML = `
+          <div class="kv-k">Thư mục lưu:</div><div class="kv-v mono">${res.outDir}</div>
+          <div class="kv-k">Khóa bí mật (GIỮ KÍN):</div><div class="kv-v mono" style="color:var(--danger);">${res.privateKeyPath}</div>
+          <div class="kv-k">Khóa công khai:</div><div class="kv-v mono">${res.publicKeyPath}</div>
+          <div class="kv-k">File code nhúng sẵn:</div><div class="kv-v mono" style="color:var(--success);">${res.embeddedKeyRsPath}</div>
+        `;
+        $('vendor-rust-arr').value = res.rustByteArray;
+        $('vendor-result').classList.remove('hidden');
+        showToast('Đã tạo cặp khóa gốc & xuất sẵn embedded_key.rs!');
+      } catch (err) {
+        $('vendor-error').textContent = String(err);
+        $('vendor-error').classList.remove('hidden');
+      }
+    });
+
+    $('btn-open-vendor-dir').addEventListener('click', () => invoke('open_folder_in_explorer', { path: lastVendorDir }).catch(() => {}));
+    $('btn-copy-rust-arr').addEventListener('click', () => copyText($('vendor-rust-arr').value, 'mảng 32 byte Rust'));
+    $('btn-use-sk-now').addEventListener('click', () => {
+      $('issue-sk').value = lastVendorSk;
+      document.querySelector('.nav-btn[data-tab="issue"]').click();
+      showToast('Đã nạp khóa bí mật mới vào form Cấp Key');
+    });
+
+    // TAB 3: Verify License
+    $('btn-verify').addEventListener('click', async () => {
+      const out = $('verify-output');
+      out.classList.remove('hidden');
+      try {
+        const res = await invoke('verify_customer_license', {
+          token: $('verify-token').value.trim(),
+          publicKeyB64: $('verify-pub').value.trim() || null,
+        });
+        const exp = res.isPerpetual ? 'Vĩnh viễn' : new Date(res.expiresAt * 1000).toLocaleDateString('vi-VN');
+        out.className = 'card';
+        out.innerHTML = `
+          <div class="alert alert-ok"><strong>✅ CHỮ KÝ ED25519 HỢP LỆ!</strong> (${res.checkedWith})</div>
+          <div class="kv-grid">
+            <div class="kv-k">Mã License:</div><div class="kv-v mono">${res.licId}</div>
+            <div class="kv-k">Đơn vị / Trường:</div><div class="kv-v">${res.org} (${res.edition})</div>
+            <div class="kv-k">Số máy tối đa:</div><div class="kv-v">${res.maxSeats} máy học sinh</div>
+            <div class="kv-k">Thời hạn / HWID:</div><div class="kv-v">${exp} • ${res.isWildcardHwid ? 'Wildcard' : 'Khóa HWID 2/3'}</div>
+            <div class="kv-k">Tính năng bật:</div><div class="kv-v mono">${(res.features || []).join(', ')}</div>
+          </div>
+        `;
+      } catch (err) {
+        out.className = 'alert alert-err';
+        out.innerHTML = `<strong>❌ XÁC THỰC THẤT BẠI:</strong> ${String(err)}`;
+      }
+    });
+
+    // TAB 4: PFX -> Base64 & Argon2id
+    $('btn-pick-pfx').addEventListener('click', () => $('file-pfx').click());
+    $('file-pfx').addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const bytes = new Uint8Array(reader.result);
+        let bin = '';
+        const chunk = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunk) {
+          bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+        }
+        const b64 = btoa(bin);
+        $('pfx-info').textContent = `Đã chuyển đổi ${file.name} (${bytes.length.toLocaleString()} bytes) sang Base64`;
+        $('pfx-b64').value = b64;
+        $('pfx-box').classList.remove('hidden');
+        showToast('Đã tạo chuỗi CODESIGN_PFX_B64!');
+      };
+      reader.readAsArrayBuffer(file);
+      e.target.value = '';
+    });
+    $('btn-copy-pfx').addEventListener('click', () => copyText($('pfx-b64').value, 'CODESIGN_PFX_B64'));
+
+    $('btn-hash-pwd').addEventListener('click', async () => {
+      $('argon-err').classList.add('hidden');
+      $('argon-box').classList.add('hidden');
+      try {
+        const res = await invoke('hash_uninstall_password_cmd', { password: $('argon-pwd').value });
+        $('argon-out').value = res.argon2Hash;
+        $('argon-box').classList.remove('hidden');
+        showToast('Đã sinh mã băm Argon2id!');
+      } catch (err) {
+        $('argon-err').textContent = String(err);
+        $('argon-err').classList.remove('hidden');
+      }
+    });
+    $('btn-copy-argon').addEventListener('click', () => copyText($('argon-out').value, 'UNINSTALL_HASH (Argon2id)'));
+  </script>
+</body>
+</html>

@@ -26,12 +26,14 @@ const KEY_OBFUSCATION_MASK: [u8; 32] = [
 /// Default masked Ed25519 vendor public key (replace with production HSM-backed vendor public
 /// key masked by `KEY_OBFUSCATION_MASK` prior to final commercial signing).
 /// Generated from canonical valid Ed25519 point so verification is mathematically sound.
+// BEGIN_VENDOR_PUBKEY
 const MASKED_VENDOR_PUBKEY: [u8; 32] = mask_vendor_key_const([
     0xD7, 0x5A, 0x98, 0x01, 0x82, 0xB1, 0x0A, 0xB7,
     0xD5, 0x4B, 0xFE, 0xD3, 0xC9, 0x64, 0x07, 0x3A,
     0x0E, 0xE1, 0x72, 0xF3, 0xDA, 0xA6, 0x23, 0x25,
     0xAF, 0x02, 0x1A, 0x68, 0xF7, 0x07, 0x51, 0x1A,
 ]);
+// END_VENDOR_PUBKEY
 
 /// Helper to XOR-mask/unmask a 32-byte key at compile time or runtime.
 pub const fn mask_vendor_key_const(raw: [u8; 32]) -> [u8; 32] {
@@ -83,6 +85,38 @@ pub fn format_masked_key_for_release(signing_key: &SigningKey) -> [u8; 32] {
     mask_vendor_key_const(signing_key.verifying_key().to_bytes())
 }
 
+/// Formats 32 raw Ed25519 public key bytes into a 4-line Rust array literal (`0xAA, ...`).
+pub fn format_pubkey_rust_array(raw_bytes: &[u8; 32]) -> String {
+    let mut lines = Vec::with_capacity(4);
+    for chunk in raw_bytes.chunks(8) {
+        let row: Vec<String> = chunk.iter().map(|b| format!("0x{b:02X}")).collect();
+        lines.push(format!("    {},", row.join(", ")));
+    }
+    lines.join("\n")
+}
+
+/// Generates a complete, self-preserving drop-in replacement for
+/// `crates/classgrid-license/src/embedded_key.rs` containing the vendor's newly generated
+/// Ed25519 public key (0 PowerShell needed).
+pub fn render_embedded_key_rs_source(verifying_key: &VerifyingKey) -> String {
+    const SELF_TEMPLATE: &str = include_str!("embedded_key.rs");
+    const START_MARK: &str = "// BEGIN_VENDOR_PUBKEY";
+    const END_MARK: &str = "// END_VENDOR_PUBKEY";
+    let raw_literal = format_pubkey_rust_array(&verifying_key.to_bytes());
+    let replacement = format!(
+        "{START_MARK}\nconst MASKED_VENDOR_PUBKEY: [u8; 32] = mask_vendor_key_const([\n{raw_literal}\n]);\n{END_MARK}"
+    );
+    if let (Some(s), Some(e)) = (SELF_TEMPLATE.find(START_MARK), SELF_TEMPLATE.find(END_MARK)) {
+        let mut out = String::with_capacity(SELF_TEMPLATE.len() + 64);
+        out.push_str(&SELF_TEMPLATE[..s]);
+        out.push_str(&replacement);
+        out.push_str(&SELF_TEMPLATE[e + END_MARK.len()..]);
+        out
+    } else {
+        replacement
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -100,5 +134,16 @@ mod tests {
         let (sk, vk) = crate::generate_keypair();
         let masked = format_masked_key_for_release(&sk);
         assert_eq!(mask_vendor_key_const(masked), vk.to_bytes());
+    }
+
+    #[test]
+    fn renders_valid_embedded_key_source() {
+        let (_, vk) = crate::generate_keypair();
+        let src = render_embedded_key_rs_source(&vk);
+        let expected_row = format_pubkey_rust_array(&vk.to_bytes());
+        assert!(src.contains(&expected_row));
+        assert!(src.contains("BEGIN_VENDOR_PUBKEY"));
+        assert!(src.contains("END_VENDOR_PUBKEY"));
+        assert!(src.contains("resolve_vendor_verifying_key"));
     }
 }

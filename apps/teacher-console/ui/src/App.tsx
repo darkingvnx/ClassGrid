@@ -9,6 +9,7 @@ import {
   Copy,
   ExternalLink,
   FolderDown,
+  FolderOutput,
   Grid2x2,
   Hand,
   KeyRound,
@@ -173,6 +174,7 @@ export const App: React.FC = () => {
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [localHwid, setLocalHwid] = useState<string>('');
 
   const pushToast = useCallback((text: string, tone: ToastItem['tone'] = 'info') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -197,6 +199,21 @@ export const App: React.FC = () => {
     },
     [pushToast]
   );
+
+  // Load local Teacher PC HWID once for 1-click Copy inside Activation Modal
+  useEffect(() => {
+    const targetApi = nativeTauriApi ?? classGridApi;
+    targetApi
+      .getLocalHwid()
+      .then((info) => setLocalHwid(info.activationCode))
+      .catch(() => {});
+  }, [classGridApi]);
+
+  const handleExportStudentDeploy = useCallback(async () => {
+    const targetApi = nativeTauriApi ?? classGridApi;
+    const res = await targetApi.exportStudentDeployPackage();
+    pushToast(`Đã xuất file cấu hình tại ${res.folderPath} (chỉ cần đặt cạnh MSI & nhấp đúp cài!)`, 'success');
+  }, [classGridApi, pushToast]);
 
   // Native Windows 11 frameless window handlers (ALWAYS target nativeTauriApi)
   const handleWindowMinimize = useCallback(() => {
@@ -1217,24 +1234,39 @@ export const App: React.FC = () => {
                         </div>
 
                         <div
-                          className="p-2.5 rounded-[6px] border text-[11.5px] font-mono select-text break-all"
+                          className="p-3 rounded-[6px] border text-[12px] flex flex-col gap-1.5"
                           style={{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
                         >
-                          {installCmd}
+                          <div className="font-semibold text-[var(--text-primary)]">
+                            Cài nhanh Máy Học sinh (0% dòng lệnh):
+                          </div>
+                          <div>1. Bấm <strong>Thiết lập &amp; Kích hoạt</strong> (nhập Mã phòng, Khóa LAN &amp; file Key <code>.cglic</code>).</div>
+                          <div>2. Bấm <strong>Xuất file cấu hình Học sinh</strong> → đặt file <code>classgrid-deploy.cfg</code> cạnh <code>ClassGridStudent_1.0.0_x64.msi</code> và nhấp đúp cài trên máy học sinh!</div>
                         </div>
 
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                          <button
-                            type="button"
-                            className="cg-btn"
-                            onClick={() => {
-                              navigator.clipboard?.writeText(installCmd).catch(() => {});
-                              pushToast('Đã sao chép lệnh cài Máy Học sinh', 'info');
-                            }}
-                          >
-                            <Copy size={13} strokeWidth={1.75} />
-                            <span>Chép lệnh cài MSI</span>
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              className="cg-btn"
+                              onClick={() => void runAction(() => handleExportStudentDeploy())}
+                            >
+                              <FolderOutput size={13} strokeWidth={1.75} />
+                              <span>Xuất file cài Học sinh</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="cg-btn cg-btn-ghost text-[11.5px]"
+                              title="Dành cho kỹ thuật viên triển khai GPO hàng loạt"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(installCmd).catch(() => {});
+                                pushToast('Đã sao chép lệnh cài MSI (GPO)', 'info');
+                              }}
+                            >
+                              <Copy size={12} strokeWidth={1.75} />
+                              <span>Chép lệnh GPO</span>
+                            </button>
+                          </div>
                           <div className="flex items-center gap-2">
                             <button type="button" className="cg-btn" onClick={() => setDemoMode(true)}>
                               <Play size={13} strokeWidth={1.75} />
@@ -1516,6 +1548,13 @@ export const App: React.FC = () => {
       <FirstRunSetupModal
         open={setupOpen}
         license={license}
+        hwidCode={localHwid}
+        onCopyHwid={() => {
+          if (!localHwid) return;
+          navigator.clipboard?.writeText(localHwid).catch(() => {});
+          pushToast('Đã sao chép Mã phần cứng (HWID) máy Giáo viên', 'info');
+        }}
+        onExportStudentDeploy={handleExportStudentDeploy}
         onSave={async (payload) => {
           const targetApi = nativeTauriApi ?? classGridApi;
           const updated = await targetApi.saveCommercialSetup(payload);

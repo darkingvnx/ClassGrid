@@ -3,8 +3,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use classgrid_license::{
-    collect_local_hwid, decode_key_bytes, encode_key_bytes, generate_keypair, issue_license,
-    now_unix_secs, verify_license_signature_only, HwidComponents, LicensePayload,
+    decode_key_bytes, encode_key_bytes, generate_keypair, issue_license, now_unix_secs,
+    verify_license_signature_only, HwidComponents, LicensePayload,
 };
 use ed25519_dalek::{SigningKey, VerifyingKey};
 
@@ -83,18 +83,8 @@ fn cmd_issue(args: &[String]) {
         now + expires_days * 86_400
     };
 
-    let hwid_components = match hwid_mode {
-        "wildcard" => ["*".into(), "*".into(), "*".into()],
-        "local" => collect_local_hwid().to_array(),
-        custom => {
-            let parts: Vec<&str> = custom.split(',').collect();
-            if parts.len() == 3 {
-                HwidComponents::from_raw(parts[0], parts[1], parts[2]).to_array()
-            } else {
-                panic!("--hwid must be 'local', 'wildcard', or 'mb,cpu,disk'");
-            }
-        }
-    };
+    let hwid_components = HwidComponents::parse_hwid_spec(hwid_mode)
+        .expect("invalid --hwid (expected 'wildcard', 'local', 'CGHW1....', or 'mb,cpu,disk')");
 
     let payload = LicensePayload {
         version: 1,

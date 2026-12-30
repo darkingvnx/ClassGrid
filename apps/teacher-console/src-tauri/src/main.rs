@@ -5,12 +5,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use classgrid_classroom::persistence::default_classroom_presets;
-use classgrid_license::{embedded_vendor_verifying_key, now_unix_secs};
+use classgrid_license::{collect_local_hwid, embedded_vendor_verifying_key, now_unix_secs};
 use classgrid_net::nic_selector::{is_virtual_adapter, select_best_lan_adapter, NetworkAdapterInfo};
 use classgrid_proto::control::{AppPolicy, AppRuleMatcher, BroadcastViewerMode, NetPolicy};
 use classgrid_sys::dpapi_store::{
     default_secret_store_path, load_secret_config, save_secret_config,
-    validate_commercial_passphrase, ClassroomSecretConfig,
+    validate_commercial_passphrase, ClassroomSecretConfig, StudentDeployProfile,
+    DEPLOY_CONFIG_FILENAME,
 };
 use classgrid_sys::self_protect::hash_uninstall_password;
 use classgrid_teacher::{TeacherCommand, TeacherConfig, TeacherController, TeacherEvent};
@@ -295,6 +296,106 @@ async fn save_commercial_setup(
     }
 
     get_license_status(state).await
+}
+
+#[tauri::command]
+async fn get_local_hwid() -> Result<serde_json::Value, String> {
+    let hwid = collect_local_hwid();
+    let hostname = std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .unwrap_or_else(|_| "TEACHER-PC".into());
+    Ok(serde_json::json!({
+        "activationCode": hwid.to_activation_code(),
+        "requestCode": hwid.to_request_code(),
+        "hostname": hostname,
+    }))
+}
+
+#[tauri::command]
+async fn export_student_deploy_package(
+    state: State<'_, Arc<AppState>>,
+) -> Result<serde_json::Value, String> {
+    let cfg = load_secret_config(&teacher_secret_store_path())
+        .ok()
+        .flatten()
+        .ok_or_else(|| {
+            "Chưa có cấu hình phòng máy. Hãy mở 'Thiết lập & Kích hoạt', nhập Mã phòng + Khóa mã hóa LAN rồi bấm Lưu trước."
+                .to_string()
+        })?;
+
+    if cfg.classroom_passphrase.trim().len() < 8 {
+        return Err(
+            "Chưa đặt Khóa mã hóa LAN (tối thiểu 8 ký tự). Hãy nhập trong mục 'Thiết lập & Kích hoạt' và bấm Lưu trước."
+                .into(),
+        );
+    }
+
+    let adapters = detect_local_lan_adapters();
+    let selected_ip = {
+        let chosen = state.selected_nic.read().await;
+        adapters
+            .iter()
+            .find(|a| chosen.as_deref() == Some(a.name.as_str()))
+            .or_else(|| select_best_lan_adapter(&adapters))
+            .map(|a| a.ipv4)
+            .unwrap_or(Ipv4Addr::new(192, 168, 1, 10))
+    };
+    let teacher_ip = format!("{selected_ip}:49200");
+
+    let deploy_dir = if let Ok(profile) = std::env::var("USERPROFILE") {
+        PathBuf::from(profile)
+            .join("Documents")
+            .join("ClassGrid_Student_Deploy")
+    } else {
+        teacher_data_dir().join("Student_Deploy")
+    };
+    std::fs::create_dir_all(&deploy_dir)
+        .map_err(|e| format!("Không tạo được thư mục xuất gói cài: {e}"))?;
+
+    let profile = StudentDeployProfile {
+        version: 1,
+        classroom_id: cfg.classroom_id.clone(),
+        teacher_ip: teacher_ip.clone(),
+        classroom_passphrase: cfg.classroom_passphrase,
+        uninstall_argon2_hash: cfg.uninstall_argon2_hash,
+        created_at_unix: now_unix_secs(),
+    };
+
+    let config_path = deploy_dir.join(DEPLOY_CONFIG_FILENAME);
+    let json = profile.to_json_pretty()?;
+    std::fs::write(&config_path, json)
+        .map_err(|e| format!("Không ghi được file {DEPLOY_CONFIG_FILENAME}: {e}"))?;
+
+    let readme_path = deploy_dir.join("HUONG_DAN_CAI_MAY_HOC_SINH.txt");
+    let readme = format!(
+        "HUONG DAN CAI DAT MAY HOC SINH (0 DONG LENH)\r\n\
+         =============================================\r\n\
+         Phong may: {room}\r\n\
+         May Giao vien: {ip}\r\n\r\n\
+         Buoc 1: Chep file 'ClassGridStudent_1.0.0_x64.msi' vao CUNG THU MUC NAY (canh file {cfg_name}).\r\n\
+         Buoc 2: Chep thu muc nay sang USB (hoac thu muc chia se mang LAN).\r\n\
+         Buoc 3: Tren tung May Hoc sinh, chi can NHAP DUP file 'ClassGridStudent_1.0.0_x64.msi' -> Next -> Install.\r\n\r\n\
+         Bo cai MSI se TU DONG doc file '{cfg_name}', tu ma hoa khoa phong may vao Windows DPAPI,\r\n\
+         tu cai mat khau chong go va tu ket noi ve May Giao vien ma KHONG CAN GO LENH NAO!\r\n",
+        room = profile.classroom_id,
+        ip = teacher_ip,
+        cfg_name = DEPLOY_CONFIG_FILENAME
+    );
+    let _ = std::fs::write(&readme_path, readme);
+
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("explorer.exe")
+            .arg(&deploy_dir)
+            .spawn();
+    }
+
+    Ok(serde_json::json!({
+        "folderPath": deploy_dir.to_string_lossy(),
+        "configPath": config_path.to_string_lossy(),
+        "teacherIp": teacher_ip,
+        "classroomId": profile.classroom_id,
+    }))
 }
 
 // ============================================================================
@@ -1128,6 +1229,8 @@ fn main() {
             window_close,
             window_start_dragging,
             save_commercial_setup,
+            get_local_hwid,
+            export_student_deploy_package,
             get_initial_students,
             get_monitors,
             get_license_status,

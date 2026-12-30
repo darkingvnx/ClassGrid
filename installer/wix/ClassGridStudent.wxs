@@ -68,10 +68,23 @@
 
     <!--
       Native Rust Custom Action DLL (built from installer/custom-actions)
-      1) VerifyUninstallPassword: verifies UNINSTALL_PWD against Argon2id hash & unlocks service DACL
-      2) CleanupDisruptivePoliciesOnUninstall: guarantees USBSTOR & Rollback Journal are clean on removal
+      1) LoadDeployConfigOnInstall: reads optional classgrid-deploy.cfg next to MSI (0 CLI setup!)
+      2) SealDeploySecretsOnInstall: seals classroom secrets into Windows DPAPI before StartServices
+      3) VerifyUninstallPassword: verifies UNINSTALL_PWD against Argon2id hash & unlocks service DACL
+      4) CleanupDisruptivePoliciesOnUninstall: guarantees USBSTOR & Rollback Journal are clean on removal
     -->
     <Binary Id="UninstallGuardDll" SourceFile="$(var.BinDir)\classgrid_uninstall_guard.dll" />
+    <CustomAction Id="LoadDeployConfigOnInstall"
+                  BinaryRef="UninstallGuardDll"
+                  DllEntry="LoadDeployConfigOnInstall"
+                  Execute="immediate"
+                  Return="ignore" />
+    <CustomAction Id="SealDeploySecretsOnInstall"
+                  BinaryRef="UninstallGuardDll"
+                  DllEntry="SealDeploySecretsOnInstall"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
     <CustomAction Id="VerifyUninstallPassword"
                   BinaryRef="UninstallGuardDll"
                   DllEntry="VerifyUninstallPassword"
@@ -99,6 +112,10 @@
                   ExeCommand='[System64Folder]netsh.exe advfirewall firewall delete rule name="ClassGrid Student Agent LAN"' />
 
     <InstallExecuteSequence>
+      <Custom Action="LoadDeployConfigOnInstall" Before="InstallInitialize"
+              Condition='NOT Installed' />
+      <Custom Action="SealDeploySecretsOnInstall" Before="StartServices"
+              Condition='NOT Installed' />
       <Custom Action="VerifyUninstallPassword" Before="StopServices"
               Condition='REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE' />
       <Custom Action="CleanupDisruptivePoliciesOnUninstall" After="StopServices"
