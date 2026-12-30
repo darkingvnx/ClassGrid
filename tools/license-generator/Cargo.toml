@@ -1,0 +1,8 @@
+[package]
+name = "license-generator"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+classgrid-license.workspace = true
+ed25519-dalek.workspace = true

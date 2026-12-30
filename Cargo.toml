@@ -1,0 +1,83 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/classgrid-proto",
+    "crates/classgrid-license",
+    "crates/classgrid-net",
+    "crates/classgrid-sys",
+    "crates/classgrid-media",
+    "apps/student-service",
+    "apps/student-session",
+    "apps/teacher-console",
+    "apps/load-simulator",
+    "tools/license-generator",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[workspace.dependencies]
+# Async runtime & networking
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "io-util", "fs", "macros", "signal"] }
+socket2 = "0.6"
+
+# Serialization & framing
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+bincode = "1"
+crc32fast = "1"
+
+# Cryptography, licensing & integrity
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+rand = "0.8"
+sha2 = "0.10"
+base64 = "0.22"
+argon2 = "0.5"
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+
+# Media & FEC
+reed-solomon-simd = "3.1"
+
+# Errors & logging
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Internal workspace crates
+classgrid-proto = { path = "crates/classgrid-proto" }
+classgrid-license = { path = "crates/classgrid-license" }
+classgrid-net = { path = "crates/classgrid-net" }
+classgrid-sys = { path = "crates/classgrid-sys" }
+classgrid-media = { path = "crates/classgrid-media" }
+
+# Windows OS APIs (only linked when targeting Windows)
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_System_Services",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Threading",
+    "Win32_System_StationsAndDesktops",
+    "Win32_System_Shutdown",
+    "Win32_System_Pipes",
+    "Win32_System_Memory",
+    "Win32_System_Rpc",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_NetworkManagement_WindowsFilteringPlatform",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+] }
+
+# Ultra-lightweight release profile for Student Agent (< 5MB binary, minimal RAM)
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,0 +1,12 @@
+[package]
+name = "classgrid-session"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+classgrid-proto.workspace = true
+classgrid-sys.workspace = true
+classgrid-media.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

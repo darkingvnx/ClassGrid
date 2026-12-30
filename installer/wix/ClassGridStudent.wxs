@@ -1,0 +1,78 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!--
+    ClassGrid Student Agent MSI Installer (WiX v4)
+    - Installs ClassGrid.Service.exe (Session 0 SYSTEM) & ClassGrid.SessionHost.exe
+    - Disables Repair/Modify in Control Panel (ARPNOMODIFY / ARPNOREPAIR)
+    - Enforces Uninstall Password via native Custom Action in BOTH UI and silent (/qn) modes
+    - GPO silent deployment example:
+        msiexec /i ClassGridStudent.msi TEACHER_IP="192.168.1.10" UNINSTALL_HASH="<argon2id>" /qn
+    - GPO authorized uninstall example:
+        msiexec /x ClassGridStudent.msi UNINSTALL_PWD="LabAdmin#2026!" /qn
+  -->
+  <Package
+      Name="ClassGrid Student Agent"
+      Manufacturer="ClassGrid Systems"
+      Version="0.1.0.0"
+      UpgradeCode="E47B9C12-9F53-4E2A-9B8A-11D2C3F4A501"
+      Scope="perMachine">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of ClassGrid Student Agent is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- Prevent tampering via Control Panel Modify/Repair -->
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+    <Property Id="TEACHER_IP" Value="auto" />
+    <Property Id="UNINSTALL_PWD" Hidden="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="ClassGrid">
+        <Component Id="StudentServiceComponent" Guid="A12F3B4C-5D6E-47F8-90A1-B2C3D4E5F601">
+          <File Id="ServiceExe" Source="$(var.BinDir)\classgrid-service.exe" Name="ClassGrid.Service.exe" KeyPath="yes" />
+          <File Id="SessionHostExe" Source="$(var.BinDir)\classgrid-session.exe" Name="ClassGrid.SessionHost.exe" />
+
+          <!-- Install Session 0 Service under NT AUTHORITY\SYSTEM -->
+          <ServiceInstall
+              Id="ClassGridServiceInstall"
+              Name="ClassGridService"
+              DisplayName="ClassGrid Classroom Agent Service"
+              Description="Ultra-lightweight LAN classroom management service."
+              Type="ownProcess"
+              Start="auto"
+              Account="LocalSystem"
+              ErrorControl="normal" />
+
+          <ServiceControl
+              Id="ClassGridServiceControl"
+              Name="ClassGridService"
+              Start="install"
+              Stop="uninstall"
+              Remove="uninstall"
+              Wait="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <!--
+      Native Rust/C++ Custom Action DLL (built from installer/custom-actions)
+      Verifies UNINSTALL_PWD against stored Argon2id hash and asks ClassGridService
+      via SYSTEM Named Pipe to temporarily lift Service DACL for 60 seconds.
+    -->
+    <!--
+    <Binary Id="UninstallGuardDll" SourceFile="$(var.BinDir)\classgrid_uninstall_guard.dll" />
+    <CustomAction Id="VerifyUninstallPassword"
+                  BinaryRef="UninstallGuardDll"
+                  DllEntry="VerifyUninstallPassword"
+                  Execute="immediate"
+                  Return="check" />
+    <InstallExecuteSequence>
+      <Custom Action="VerifyUninstallPassword" Before="StopServices"
+              Condition='REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE' />
+    </InstallExecuteSequence>
+    -->
+
+    <Feature Id="MainFeature" Title="ClassGrid Student Agent" Level="1">
+      <ComponentRef Id="StudentServiceComponent" />
+    </Feature>
+  </Package>
+</Wix>

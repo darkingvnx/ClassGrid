@@ -1,0 +1,13 @@
+[package]
+name = "classgrid-net"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+classgrid-proto.workspace = true
+tokio.workspace = true
+socket2.workspace = true
+reed-solomon-simd.workspace = true
+sha2.workspace = true
+bincode.workspace = true
+thiserror.workspace = true

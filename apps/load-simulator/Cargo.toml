@@ -1,0 +1,13 @@
+[package]
+name = "load-simulator"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+classgrid-proto.workspace = true
+classgrid-net.workspace = true
+classgrid-license.workspace = true
+classgrid-media.workspace = true
+ed25519-dalek.workspace = true
+rand.workspace = true
+tokio.workspace = true

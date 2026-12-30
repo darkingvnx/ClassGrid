@@ -1,0 +1,12 @@
+[package]
+name = "classgrid-media"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+classgrid-proto.workspace = true
+xxhash-rust.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
