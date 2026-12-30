@@ -1,0 +1,263 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  [data-theme='dark'] {
+    --bg-base: #0b0d10;
+    --bg-surface: #12151a;
+    --bg-elevated: #1a1e26;
+    --bg-hover: #20252f;
+    --border-subtle: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --text-primary: #ededef;
+    --text-secondary: #8a8f98;
+    --text-muted: #5c626e;
+    --accent: #3b82f6;
+    --accent-hover: #2563eb;
+    --accent-soft: rgba(59, 130, 246, 0.14);
+    --success: #10b981;
+    --success-soft: rgba(16, 185, 129, 0.14);
+    --warning: #f59e0b;
+    --warning-soft: rgba(245, 158, 11, 0.14);
+    --danger: #ef4444;
+    --danger-soft: rgba(239, 68, 68, 0.14);
+    --marquee-bg: rgba(59, 130, 246, 0.15);
+    --scrollbar-thumb: rgba(255, 255, 255, 0.14);
+    --scrollbar-hover: rgba(255, 255, 255, 0.24);
+  }
+
+  [data-theme='light'] {
+    --bg-base: #f4f5f7;
+    --bg-surface: #ffffff;
+    --bg-elevated: #f9fafb;
+    --bg-hover: #eef0f4;
+    --border-subtle: rgba(15, 23, 42, 0.08);
+    --border-strong: rgba(15, 23, 42, 0.16);
+    --text-primary: #111827;
+    --text-secondary: #4b5563;
+    --text-muted: #9ca3af;
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+    --accent-soft: rgba(37, 99, 235, 0.11);
+    --success: #10b981;
+    --success-soft: rgba(16, 185, 129, 0.12);
+    --warning: #d97706;
+    --warning-soft: rgba(245, 158, 11, 0.14);
+    --danger: #ef4444;
+    --danger-soft: rgba(239, 68, 68, 0.12);
+    --marquee-bg: rgba(59, 130, 246, 0.15);
+    --scrollbar-thumb: rgba(15, 23, 42, 0.16);
+    --scrollbar-hover: rgba(15, 23, 42, 0.28);
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: 'Inter', 'Geist', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+.cg-shell {
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.cg-surface {
+  background-color: var(--bg-surface);
+}
+
+.cg-elevated {
+  background-color: var(--bg-elevated);
+}
+
+.cg-border {
+  border-color: var(--border-subtle);
+}
+
+.cg-border-strong {
+  border-color: var(--border-strong);
+}
+
+.cg-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.cg-motion-fast {
+  transition-property: background-color, border-color, color, opacity;
+  transition-duration: 120ms;
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+.cg-motion-drawer {
+  transition-property: width, transform, opacity;
+  transition-duration: 160ms;
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Crisp desktop-native scrollbars inside workspaces only */
+.cg-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.cg-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.cg-scroll::-webkit-scrollbar-thumb {
+  background-color: var(--scrollbar-thumb);
+  border-radius: 3px;
+}
+
+.cg-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scrollbar-hover);
+}
+
+/* Linear-style flat buttons with explicit default / hover / active / disabled */
+.cg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1),
+    border-color 120ms cubic-bezier(0.2, 0, 0, 1),
+    color 120ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.cg-btn:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.cg-btn:active:not(:disabled) {
+  background-color: var(--bg-base);
+}
+
+.cg-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.cg-btn-ghost {
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--text-secondary);
+}
+
+.cg-btn-ghost:hover:not(:disabled) {
+  background-color: var(--bg-elevated);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.cg-btn-primary {
+  background-color: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.cg-btn-primary:hover:not(:disabled) {
+  background-color: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.cg-btn-primary:active:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+.cg-btn-danger {
+  background-color: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
+}
+
+.cg-btn-danger:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+
+.cg-btn-danger-soft {
+  background-color: var(--danger-soft);
+  border-color: rgba(239, 68, 68, 0.35);
+  color: var(--danger);
+}
+
+.cg-btn-danger-soft:hover:not(:disabled) {
+  background-color: rgba(239, 68, 68, 0.22);
+  border-color: var(--danger);
+}
+
+.cg-btn-warning-soft {
+  background-color: var(--warning-soft);
+  border-color: rgba(245, 158, 11, 0.35);
+  color: var(--warning);
+}
+
+.cg-btn-warning-soft:hover:not(:disabled) {
+  background-color: rgba(245, 158, 11, 0.22);
+  border-color: var(--warning);
+}
+
+.cg-btn-success-soft {
+  background-color: var(--success-soft);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: var(--success);
+}
+
+.cg-btn-success-soft:hover:not(:disabled) {
+  background-color: rgba(16, 185, 129, 0.22);
+  border-color: var(--success);
+}
+
+.cg-input {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-base);
+  color: var(--text-primary);
+  outline: none;
+  transition: border-color 120ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.cg-input:focus {
+  border-color: var(--accent);
+}
+
+.cg-input::placeholder {
+  color: var(--text-muted);
+}
+
+/* Permitted subtle pulse ONLY for live broadcast dot & hand-raise alert */
+@keyframes cg-live-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.cg-pulse-live {
+  animation: cg-live-pulse 1.5s ease-in-out infinite;
+}
