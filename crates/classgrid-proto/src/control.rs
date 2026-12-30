@@ -193,4 +193,129 @@ pub enum ControlMessage {
     },
     /// File transfer control messages.
     FileTransfer(crate::file_transfer::FileTransferControl),
+
+    // ---- Group 1 (F1-F4): Student Exhibit, Audio Mute, Windowed Viewer & Annotation ----
+    /// Teacher -> Student X: instruct Student X to capture & push 1 encrypted stream to Teacher
+    /// so Teacher can relay it to the other 79 students with instant kill-switch moderation.
+    ExhibitControl {
+        active: bool,
+        stream_id: u32,
+        teacher_ingest_addr: SocketAddr,
+        include_audio: bool,
+    },
+    /// Teacher -> Student(s): switch student Broadcast Viewer between Fullscreen Locked and Windowed PiP.
+    SetBroadcastViewerMode(BroadcastViewerMode),
+    /// Teacher -> Student(s): mute or unmute student workstation master audio output (WASAPI).
+    SetAudioMute { muted: bool },
+    /// Teacher -> Student(s): live screen annotation stroke overlay (normalized [0..1] coords).
+    AnnotationUpdate(AnnotationCommand),
+
+    // ---- Group 2 (F5-F9): Attendance, Help Queue, 2-Way Chat & Quick Poll ----
+    /// Teacher -> Student(s): open attendance sign-in form at the start of class.
+    AttendanceRequest {
+        session_id: String,
+        title: String,
+        mandatory: bool,
+    },
+    /// Student -> Teacher: student submits attendance identity (used on Thumbnail Wall & Collect folders).
+    AttendanceSubmit {
+        session_id: String,
+        machine_id: String,
+        student_name: String,
+        student_code: String,
+        class_name: String,
+    },
+    /// Student -> Teacher: raise hand / request teacher help with optional description.
+    RaiseHandRequest {
+        machine_id: String,
+        topic: String,
+        timestamp_ms: u64,
+    },
+    /// Teacher -> Student: acknowledge / lower raised hand.
+    ResolveHandRequest { machine_id: String },
+    /// Bidirectional 1-to-1 or classroom broadcast chat message.
+    ChatMessage {
+        channel_id: String,
+        sender_name: String,
+        text: String,
+        timestamp_ms: u64,
+    },
+    /// Teacher -> Student(s): push a 1-click Quick Poll / Mini Quiz.
+    QuickPollLaunch {
+        poll_id: u32,
+        question: String,
+        options: Vec<String>,
+    },
+    /// Student -> Teacher: submit Quick Poll selection.
+    QuickPollAnswer {
+        poll_id: u32,
+        machine_id: String,
+        option_index: u8,
+    },
+
+    // ---- Group 3 (F10-F12): Exam Hardware Isolation, Active Window Tracking & Launch All ----
+    /// Teacher -> Student(s): enforce USB Mass Storage block (preserving HID mouse/keyboard) & clipboard wipe.
+    SetExamHardwarePolicy {
+        block_usb_storage: bool,
+        clear_clipboard: bool,
+    },
+    /// Student -> Teacher: event-driven foreground window change notification (0% CPU polling).
+    ActiveWindowChanged {
+        machine_id: String,
+        pid: u32,
+        process_name: String,
+        window_title: String,
+    },
+    /// Teacher -> Student(s): open a URL or whitelisted application across all/selected student sessions.
+    LaunchTarget {
+        target: String,
+        is_url: bool,
+    },
+
+    // ---- Group 4 (F13-F15): Inventory, Diagnostics & Signed Offline LAN Auto-Updater ----
+    /// Student -> Teacher: report hardware specs & disk health for Lab Inventory.
+    ReportInventory(HardwareInventory),
+    /// Teacher -> Student(s): offer an Ed25519-signed offline LAN agent update pushed via P2P K=4.
+    SignedUpdateOffer {
+        manifest_json: String,
+        ed25519_signature_b64: String,
+    },
+}
+
+/// Student broadcast window display mode (F3).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub enum BroadcastViewerMode {
+    /// Fullscreen locked on top (attention mode).
+    FullscreenLocked,
+    /// Resizable Picture-in-Picture window so student can follow along while coding/practicing.
+    WindowedPip { width: u16, height: u16 },
+}
+
+/// Live screen annotation commands (F3).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum AnnotationCommand {
+    AddStroke {
+        stroke_id: u32,
+        color_rgba: u32,
+        thickness_px: f32,
+        /// Normalized `[0.0 .. 1.0]` polyline vertices `(x, y)`.
+        points: Vec<(f32, f32)>,
+    },
+    UndoLast,
+    ClearAll,
+}
+
+/// Hardware & storage health snapshot reported by each Student PC for Lab IT Inventory (F15).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct HardwareInventory {
+    pub machine_id: String,
+    pub computer_name: String,
+    pub cpu_model: String,
+    pub ram_total_mb: u32,
+    pub disk_total_gb: f32,
+    pub disk_free_gb: f32,
+    pub os_version: String,
+    pub nic_speed_mbps: u32,
+    pub mac_address: [u8; 6],
+    pub agent_version: String,
 }

@@ -1,7 +1,9 @@
 pub mod discovery;
+pub mod exhibit_relay;
 pub mod file_engine;
 pub mod file_p2p;
 pub mod multicast_fec;
+pub mod reconnect;
 pub mod relay_tree;
 pub mod secure_transport;
 
@@ -448,5 +450,114 @@ mod tests {
 
         srv_handle.abort();
         let _ = tokio::fs::remove_dir_all(&tmp_root).await;
+    }
+
+    #[tokio::test]
+    async fn student_exhibit_relay_forwards_aead_and_honors_kill_switch() {
+        use crate::exhibit_relay::StudentExhibitRelay;
+        use std::sync::atomic::Ordering;
+        use std::sync::Arc;
+        use tokio::net::UdpSocket;
+
+        let key = derive_media_session_key("Lab01-Exhibit", 99);
+        let cipher = Arc::new(MediaShardCipher::new(&key));
+
+        // Student X (source) + 3 Peer Students receiving the exhibit
+        let student_x = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let sx_addr = student_x.local_addr().unwrap();
+        let p1 = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let p2 = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let p3 = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+
+        // Include sx_addr in target list to prove ExhibitRelay automatically excludes echo loop!
+        let all_targets = vec![
+            sx_addr,
+            p1.local_addr().unwrap(),
+            p2.local_addr().unwrap(),
+            p3.local_addr().unwrap(),
+        ];
+
+        let relay = StudentExhibitRelay::bind(
+            "127.0.0.1:0".parse().unwrap(),
+            sx_addr,
+            all_targets,
+            cipher.clone(),
+        )
+        .await
+        .unwrap();
+        let ingest_addr = relay.ingest_addr();
+        let kill = relay.kill_switch_handle();
+        let stats = relay.stats();
+        let task = tokio::spawn(async move {
+            let _ = relay.run().await;
+        });
+
+        // 1. Rogue unauthenticated packet is rejected
+        student_x.send_to(b"forged-packet-data-12345678901234567890", ingest_addr).await.unwrap();
+
+        // 2. Valid AEAD-sealed shard from Student X is relayed to P1, P2, P3 (NOT echoed to Student X)
+        let pkt = BroadcastShardPacket {
+            stream_id: 99,
+            frame_id: 1,
+            frame_kind: FrameKind::IdrKeyframe,
+            shard_index: 0,
+            data_shards: 1,
+            parity_shards: 1,
+            original_frame_len: 16,
+            capture_ts_us: 1000,
+            payload: vec![0x42; 16],
+        };
+        let sealed = cipher.seal_packet(&pkt).unwrap();
+        student_x.send_to(&sealed, ingest_addr).await.unwrap();
+
+        for peer in [&p1, &p2, &p3] {
+            let mut buf = [0u8; 256];
+            let (n, _) = tokio::time::timeout(std::time::Duration::from_secs(2), peer.recv_from(&mut buf))
+                .await
+                .unwrap()
+                .unwrap();
+            let opened = cipher.open_packet(&buf[..n]).unwrap();
+            assert_eq!(opened, pkt);
+        }
+
+        assert_eq!(stats.packets_rejected_aead.load(Ordering::Relaxed), 1);
+        assert_eq!(stats.packets_ingested.load(Ordering::Relaxed), 1);
+        assert_eq!(stats.packets_fanned_out.load(Ordering::Relaxed), 3);
+
+        // 3. Teacher trips instant Kill-Switch -> relay halts cleanly
+        kill.store(true, Ordering::Release);
+        tokio::time::timeout(std::time::Duration::from_secs(1), task)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[test]
+    fn multi_room_filter_isolates_labs_and_backoff_staggers_reconnects() {
+        use crate::reconnect::{ClassroomChannelFilter, ReconnectBackoff};
+        use classgrid_proto::control::DiscoveryBeacon;
+
+        let filter = ClassroomChannelFilter::new("LAB-01");
+        let beacon_lab1 = DiscoveryBeacon {
+            protocol_version: 1,
+            classroom_id: "lab-01".into(),
+            teacher_name: "Co Lan".into(),
+            control_port: 49200,
+            media_multicast_group: [239, 255, 42, 10],
+            media_multicast_port: 49152,
+        };
+        let beacon_lab2 = DiscoveryBeacon {
+            classroom_id: "LAB-02".into(),
+            ..beacon_lab1.clone()
+        };
+        assert!(filter.matches_beacon(&beacon_lab1));
+        assert!(!filter.matches_beacon(&beacon_lab2));
+
+        let mut b1 = ReconnectBackoff::for_machine("PC-01", 250, 4000);
+        let d1 = b1.next_delay();
+        let d2 = b1.next_delay();
+        assert!(d2 > d1, "exponential backoff must increase delay");
+        b1.reset();
+        assert_eq!(b1.next_delay(), d1);
     }
 }

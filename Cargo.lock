@@ -248,6 +248,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "classgrid-classroom"
+version = "0.1.0"
+dependencies = [
+ "classgrid-proto",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "classgrid-license"
 version = "0.1.0"
 dependencies = [
@@ -340,6 +349,7 @@ dependencies = [
 name = "classgrid-teacher"
 version = "0.1.0"
 dependencies = [
+ "classgrid-classroom",
  "classgrid-license",
  "classgrid-net",
  "classgrid-proto",

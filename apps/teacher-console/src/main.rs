@@ -5,6 +5,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use classgrid_classroom::{
+    AttendanceEntry, AttendanceRegister, ChatEntry, ClassroomCommsHub, LabInventoryStore,
+};
 use classgrid_license::{
     collect_local_hwid, decode_key_bytes, now_unix_secs, verify_teacher_license, SeatManager,
 };
@@ -39,6 +42,9 @@ struct TeacherState {
     teacher_media_addr: SocketAddr,
     collect_addr: SocketAddr,
     next_ticket_id: AtomicU64,
+    attendance: AttendanceRegister,
+    comms: ClassroomCommsHub,
+    inventory: LabInventoryStore,
 }
 
 impl TeacherState {
@@ -146,6 +152,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         teacher_media_addr,
         collect_addr,
         next_ticket_id: AtomicU64::new(1),
+        attendance: AttendanceRegister::start_session("SESSION-DEFAULT", "ClassGrid Lab"),
+        comms: ClassroomCommsHub::new(),
+        inventory: LabInventoryStore::new(),
     }));
 
     // 3. Optional one-shot P2P File Distribute trigger once students connect
@@ -348,6 +357,54 @@ async fn handle_student_connection(
                     "File transfer ack from {} (job={}, ok={}, err={:?})",
                     machine_id, job_id, verified_ok, error
                 );
+            }
+            Ok(ControlMessage::AttendanceSubmit {
+                machine_id,
+                student_name,
+                student_code,
+                class_name,
+                ..
+            }) => {
+                let mut st = state.lock().await;
+                let comp = st
+                    .students
+                    .get(&machine_id)
+                    .map(|s| s.capabilities.computer_name.clone())
+                    .unwrap_or_else(|| machine_id.clone());
+                st.attendance.record_sign_in(AttendanceEntry {
+                    machine_id,
+                    computer_name: comp,
+                    student_name,
+                    student_code,
+                    class_name,
+                    signed_in_unix: now_unix_secs(),
+                });
+            }
+            Ok(ControlMessage::RaiseHandRequest {
+                machine_id,
+                topic,
+                timestamp_ms,
+            }) => {
+                let mut st = state.lock().await;
+                st.comms.raise_hand(machine_id, topic, timestamp_ms);
+            }
+            Ok(ControlMessage::ChatMessage {
+                channel_id,
+                sender_name,
+                text,
+                timestamp_ms,
+            }) => {
+                let mut st = state.lock().await;
+                st.comms.append_chat(ChatEntry {
+                    channel_id,
+                    sender_name,
+                    text,
+                    timestamp_ms,
+                });
+            }
+            Ok(ControlMessage::ReportInventory(inv)) => {
+                let mut st = state.lock().await;
+                st.inventory.upsert(inv);
             }
             Ok(_) => {}
             Err(_) => break,

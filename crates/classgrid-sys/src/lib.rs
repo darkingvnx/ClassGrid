@@ -1,12 +1,15 @@
 pub mod app_blocker;
 pub mod dns_filter;
+pub mod exam_controls;
 pub mod ipc_ring;
+pub mod launcher;
 pub mod policy_eval;
 pub mod power_wol;
 pub mod self_protect;
 pub mod service_scm;
 pub mod wfp_rules;
 pub mod win_native;
+pub mod window_tracker;
 
 /// IPC named pipe name convention for Session 0 <-> User Session communication.
 pub fn session_ipc_pipe_name(session_id: u32) -> String {
@@ -213,5 +216,42 @@ mod tests {
         assert!(ring.try_push_frame(&[2u8; 50]));
         assert!(!ring.try_push_frame(&[3u8; 50]));
         assert_eq!(ring.dropped_frames(), 1);
+    }
+
+    #[test]
+    fn active_window_tracker_emits_only_on_changes_and_detects_exam_focus_drift() {
+        use crate::window_tracker::{ActiveWindowTracker, ForegroundWindowInfo};
+        let mut tracker = ActiveWindowTracker::new();
+        let w1 = ForegroundWindowInfo {
+            pid: 100,
+            window_title: "main.cpp - Visual Studio Code".into(),
+        };
+        assert_eq!(tracker.observe(w1.clone()), Some(w1.clone()));
+        assert_eq!(tracker.observe(w1), None, "identical window must not emit");
+
+        let allowed = vec!["Visual Studio Code".into(), "Code::Blocks".into()];
+        assert!(ActiveWindowTracker::is_window_allowed_for_exam(
+            "main.cpp - Visual Studio Code",
+            &allowed
+        ));
+        assert!(!ActiveWindowTracker::is_window_allowed_for_exam(
+            "ChatGPT - Google Chrome",
+            &allowed
+        ));
+    }
+
+    #[test]
+    fn remote_launcher_validates_urls_and_blocks_shell_injection() {
+        use crate::launcher::{validate_launch_target, LaunchError};
+        assert!(validate_launch_target("https://lms.school.edu.vn/exam/12", true).is_ok());
+        assert_eq!(
+            validate_launch_target("javascript:alert(1)", true),
+            Err(LaunchError::InvalidUrlScheme)
+        );
+        assert!(validate_launch_target(r"C:\Program Files\CodeBlocks\codeblocks.exe", false).is_ok());
+        assert_eq!(
+            validate_launch_target("notepad.exe && calc.exe", false),
+            Err(LaunchError::ForbiddenCharacters)
+        );
     }
 }

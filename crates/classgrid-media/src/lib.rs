@@ -1,8 +1,11 @@
+pub mod annotation;
+pub mod audio;
 pub mod d3d11_viewer_win;
 pub mod dxgi_win;
 pub mod h264_nal;
 pub mod mf_codec_win;
 pub mod nv12;
+pub mod recorder;
 pub mod scaler;
 
 use std::time::{Duration, Instant};
@@ -10,6 +13,8 @@ use std::time::{Duration, Instant};
 use classgrid_proto::media::FrameKind;
 use xxhash_rust::xxh3::xxh3_64;
 
+pub use annotation::{AnnotationCanvasState, Stroke};
+pub use audio::{mix_pcm_f32_stereo, AudioJitterBuffer};
 #[cfg(windows)]
 pub use d3d11_viewer_win::viewer_win::D3D11BroadcastViewer;
 #[cfg(windows)]
@@ -18,6 +23,7 @@ pub use h264_nal::{parse_annex_b_nals, NalUnit, NalUnitType, SpsPpsStreamSanitiz
 #[cfg(windows)]
 pub use mf_codec_win::mf_win::{H264EncoderConfig, MfH264Decoder, MfH264Encoder, MfRuntimeGuard};
 pub use nv12::{bgra_to_nv12, nv12_to_bgra};
+pub use recorder::{extract_h264_track, RawStreamRecorder, RecordStats};
 pub use scaler::{compute_dirty_bounding_rect, downscale_bgra, extract_dirty_tile, DirtyRect};
 
 /// Configuration for Variable Frame Rate (VFR) + Periodic IDR + Hybrid Sharp-Text Refine.
@@ -278,5 +284,72 @@ mod tests {
         assert_eq!(nals[0].nal_type, NalUnitType::Sps);
         assert_eq!(nals[1].nal_type, NalUnitType::Pps);
         assert_eq!(nals[2].nal_type, NalUnitType::IdrSlice);
+    }
+
+    #[test]
+    fn audio_mixer_and_jitter_buffer_order_packets_cleanly() {
+        let mixed = mix_pcm_f32_stereo(&[0.5, 0.8], &[0.5, 0.8], 1.0, 1.0);
+        assert_eq!(mixed.len(), 2);
+        assert!(mixed[0] > 0.7 && mixed[0] <= 1.0);
+        assert!(mixed[1] <= 1.0, "soft clipping must prevent > 1.0 distortion");
+
+        let mut jb = AudioJitterBuffer::new(2, 6);
+        jb.push(40_000, vec![2]);
+        assert!(jb.pop_next(false).is_none(), "waits for 2-packet 40ms target depth");
+        jb.push(20_000, vec![1]); // out-of-order earlier timestamp!
+        let (ts1, d1) = jb.pop_next(false).unwrap();
+        assert_eq!((ts1, d1), (20_000, vec![1]));
+        let (ts2, d2) = jb.pop_next(true).unwrap();
+        assert_eq!((ts2, d2), (40_000, vec![2]));
+    }
+
+    #[test]
+    fn annotation_state_and_pip_window_geometry() {
+        use classgrid_proto::control::{AnnotationCommand, BroadcastViewerMode};
+        let mut canvas = AnnotationCanvasState::new();
+        canvas.apply(AnnotationCommand::AddStroke {
+            stroke_id: 1,
+            color_rgba: 0xFF00_00FF,
+            thickness_px: 3.0,
+            points: vec![(-0.2, 0.5), (1.4, 0.8)],
+        });
+        assert_eq!(canvas.strokes().len(), 1);
+        assert_eq!(canvas.strokes()[0].points, vec![(0.0, 0.5), (1.0, 0.8)]);
+
+        canvas.apply(AnnotationCommand::UndoLast);
+        assert!(canvas.strokes().is_empty());
+
+        let (x, y, w, h) = AnnotationCanvasState::compute_viewer_rect(
+            BroadcastViewerMode::WindowedPip { width: 640, height: 360 },
+            1920,
+            1080,
+        );
+        assert_eq!((x, y, w, h), (1920 - 640 - 24, 24, 640, 360));
+    }
+
+    #[test]
+    fn zero_reencode_recorder_writes_cgrec_and_extracts_h264() {
+        let tmp = std::env::temp_dir().join(format!("classgrid_rec_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&tmp);
+        let rec_path = tmp.join("lesson01.cgrec");
+        let h264_path = tmp.join("lesson01.h264");
+
+        let idr = [0u8, 0, 0, 1, 0x65, 0x11, 0x22];
+        let pfr = [0u8, 0, 0, 1, 0x41, 0x33, 0x44];
+        let mut rec = RawStreamRecorder::create(&rec_path, 1920, 1080, 30).unwrap();
+        rec.write_video_frame(0, true, &idr).unwrap();
+        rec.write_audio_frame(20_000, &[0xAA, 0xBB]).unwrap();
+        rec.write_video_frame(33_333, false, &pfr).unwrap();
+        let stats = rec.flush_and_finish().unwrap();
+        assert_eq!(stats.video_frames, 2);
+        assert_eq!(stats.idr_keyframes, 1);
+        assert_eq!(stats.audio_frames, 1);
+
+        let count = extract_h264_track(&rec_path, &h264_path).unwrap();
+        assert_eq!(count, 2);
+        let raw_h264 = std::fs::read(&h264_path).unwrap();
+        assert_eq!(raw_h264, [&idr[..], &pfr[..]].concat());
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

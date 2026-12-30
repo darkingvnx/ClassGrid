@@ -6,6 +6,7 @@ members = [
     "crates/classgrid-net",
     "crates/classgrid-sys",
     "crates/classgrid-media",
+    "crates/classgrid-classroom",
     "apps/student-service",
     "apps/student-session",
     "apps/teacher-console",
@@ -53,6 +54,7 @@ classgrid-license = { path = "crates/classgrid-license" }
 classgrid-net = { path = "crates/classgrid-net" }
 classgrid-sys = { path = "crates/classgrid-sys" }
 classgrid-media = { path = "crates/classgrid-media" }
+classgrid-classroom = { path = "crates/classgrid-classroom" }
 
 # Windows OS APIs (only linked when targeting Windows)
 windows = { version = "0.58", features = [
@@ -72,14 +74,18 @@ windows = { version = "0.58", features = [
     "Win32_System_Com",
     "Win32_System_Variant",
     "Win32_System_LibraryLoader",
+    "Win32_System_DataExchange",
     "Win32_System_Diagnostics_Etw",
     "Win32_System_ApplicationInstallationAndServicing",
     "Win32_Storage_FileSystem",
     "Win32_Graphics_Gdi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell",
     "Win32_NetworkManagement_WindowsFilteringPlatform",
     "Win32_Media_MediaFoundation",
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Direct3D",

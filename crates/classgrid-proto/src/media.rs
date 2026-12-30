@@ -16,6 +16,8 @@ pub enum FrameKind {
     SharpTextTile = 3,
     /// Active LAN Multicast Probe packet sent before starting a broadcast.
     MulticastProbe = 4,
+    /// Synchronized Opus audio frame (48 kHz, 20ms, 32-64 kbps) riding the unified FEC/AEAD stream.
+    AudioOpus = 5,
 }
 
 impl TryFrom<u8> for FrameKind {
@@ -27,6 +29,7 @@ impl TryFrom<u8> for FrameKind {
             2 => Ok(Self::DeltaPFrame),
             3 => Ok(Self::SharpTextTile),
             4 => Ok(Self::MulticastProbe),
+            5 => Ok(Self::AudioOpus),
             _ => Err("unknown frame kind"),
         }
     }

@@ -55,7 +55,9 @@ pub fn encode_frame_fec(
 
     let parity_pct = match frame_kind {
         FrameKind::IdrKeyframe | FrameKind::SharpTextTile => profile.idr_parity_pct,
-        FrameKind::DeltaPFrame | FrameKind::MulticastProbe => profile.p_frame_parity_pct,
+        FrameKind::DeltaPFrame | FrameKind::MulticastProbe | FrameKind::AudioOpus => {
+            profile.p_frame_parity_pct
+        }
     };
     let parity_shards = ((data_shards * parity_pct as usize).div_ceil(100)).max(1);
 

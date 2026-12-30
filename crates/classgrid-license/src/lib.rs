@@ -1,5 +1,6 @@
 pub mod hwid;
 pub mod seat_manager;
+pub mod updater;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
@@ -9,6 +10,10 @@ use thiserror::Error;
 pub use hwid::{collect_local_hwid, HwidComponents};
 pub use seat_manager::{
     check_clock_rollback, now_unix_secs, verify_seat_lease_student_side, ActiveSeat, SeatManager,
+};
+pub use updater::{
+    sign_update_manifest, verify_signed_update_manifest, verify_update_package_bytes,
+    UpdateManifest,
 };
 
 pub const LICENSE_PREFIX: &str = "CG1";
@@ -280,5 +285,37 @@ mod tests {
         // Perpetual license bypasses clock guard (Deep Freeze safe)
         let perp_payload = sample_payload(&hwid, 80, 0);
         assert!(check_clock_rollback(&perp_payload, 1_790_000_000, 1_700_000_000).is_ok());
+    }
+
+    #[test]
+    fn signed_offline_updater_verifies_package_and_rejects_tampering() {
+        use sha2::{Digest, Sha256};
+
+        let (sk, vk) = generate_keypair();
+        let fake_msi = b"MSI-BINARY-PAYLOAD-CLASSGRID-0.2.0";
+        let mut h = Sha256::new();
+        h.update(fake_msi);
+        let sha_hex = hwid::hex_encode(&h.finalize());
+
+        let manifest = UpdateManifest {
+            target_version: "0.2.0".into(),
+            min_current_version: "0.1.0".into(),
+            package_filename: "ClassGridStudent_0.2.0.msi".into(),
+            package_size_bytes: fake_msi.len() as u64,
+            package_sha256_hex: sha_hex,
+            release_notes: "Performance improvements".into(),
+        };
+
+        let (json, sig) = sign_update_manifest(&sk, &manifest).unwrap();
+        let verified = verify_signed_update_manifest(&json, &sig, &vk).unwrap();
+        assert_eq!(verified, manifest);
+        assert!(verify_update_package_bytes(&verified, fake_msi).is_ok());
+
+        // Tampered MSI binary fails SHA-256 verification
+        assert!(verify_update_package_bytes(&verified, b"TAMPERED-MSI-BINARY-PAYLOAD-0.2.0!").is_err());
+
+        // Tampered manifest fails Ed25519 signature check
+        let tampered_json = json.replace("0.2.0", "9.9.9");
+        assert!(verify_signed_update_manifest(&tampered_json, &sig, &vk).is_err());
     }
 }

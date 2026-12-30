@@ -1,0 +1,1754 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ClassGrid — UI Prototype Showcase (80 Students)</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    /* Theme tokens scoped strictly to #app-root (never overriding host :root) */
+    #app-root[data-theme="dark"] {
+      --cg-bg: #0b1120;
+      --cg-surface: #111827;
+      --cg-elevated: #1e293b;
+      --cg-hover: #273449;
+      --cg-border: #263248;
+      --cg-text: #f1f5f9;
+      --cg-muted: #94a3b8;
+      --cg-primary: #0ea5e9;
+      --cg-primary-hover: #0284c7;
+      --cg-primary-soft: rgba(14, 165, 233, 0.16);
+      --cg-success: #10b981;
+      --cg-success-soft: rgba(16, 185, 129, 0.15);
+      --cg-warn: #f59e0b;
+      --cg-warn-soft: rgba(245, 158, 11, 0.16);
+      --cg-danger: #ef4444;
+      --cg-danger-soft: rgba(239, 68, 68, 0.18);
+      --cg-tile-bg: #0f172a;
+      --cg-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+    }
+
+    #app-root[data-theme="light"] {
+      --cg-bg: #f4f6fa;
+      --cg-surface: #ffffff;
+      --cg-elevated: #f8fafc;
+      --cg-hover: #eef2f7;
+      --cg-border: #dbe3ee;
+      --cg-text: #0f172a;
+      --cg-muted: #526077;
+      --cg-primary: #2563eb;
+      --cg-primary-hover: #1d4ed8;
+      --cg-primary-soft: rgba(37, 99, 235, 0.11);
+      --cg-success: #059669;
+      --cg-success-soft: rgba(5, 150, 105, 0.12);
+      --cg-warn: #d97706;
+      --cg-warn-soft: rgba(217, 119, 6, 0.13);
+      --cg-danger: #dc2626;
+      --cg-danger-soft: rgba(220, 38, 38, 0.12);
+      --cg-tile-bg: #ffffff;
+      --cg-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif; }
+    #app-root { height: 100vh; display: flex; flex-direction: column; background: var(--cg-bg); color: var(--cg-text); user-select: none; }
+
+    .cg-surface { background: var(--cg-surface); border-color: var(--cg-border); }
+    .cg-elevated { background: var(--cg-elevated); border-color: var(--cg-border); }
+    .cg-border { border-color: var(--cg-border); }
+    .cg-muted { color: var(--cg-muted); }
+
+    .cg-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      font-size: 12.5px; font-weight: 500; border-radius: 7px; padding: 6px 11px;
+      border: 1px solid var(--cg-border); background: var(--cg-elevated); color: var(--cg-text);
+      cursor: pointer; transition: background 120ms ease, border-color 120ms ease, transform 80ms ease;
+      white-space: nowrap;
+    }
+    .cg-btn:hover { background: var(--cg-hover); }
+    .cg-btn:active { transform: scale(0.98); }
+
+    .cg-btn-primary { background: var(--cg-primary); border-color: transparent; color: #fff; font-weight: 600; }
+    .cg-btn-primary:hover { background: var(--cg-primary-hover); }
+
+    .cg-btn-success { background: var(--cg-success); border-color: transparent; color: #fff; font-weight: 600; }
+    .cg-btn-success:hover { filter: brightness(0.94); }
+
+    .cg-btn-warn { background: var(--cg-warn-soft); border-color: var(--cg-warn); color: var(--cg-warn); font-weight: 600; }
+    .cg-btn-warn-solid { background: var(--cg-warn); border-color: transparent; color: #fff; font-weight: 600; }
+
+    .cg-btn-danger { background: var(--cg-danger-soft); border-color: var(--cg-danger); color: var(--cg-danger); font-weight: 600; }
+    .cg-btn-danger-solid { background: var(--cg-danger); border-color: transparent; color: #fff; font-weight: 600; }
+
+    .cg-tile {
+      position: relative;
+      background: var(--cg-tile-bg);
+      border: 1.5px solid var(--cg-border);
+      border-radius: 8px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: border-color 100ms ease, box-shadow 100ms ease;
+    }
+    .cg-tile:hover { border-color: var(--cg-primary); }
+    .cg-tile.selected {
+      border-color: var(--cg-primary);
+      box-shadow: 0 0 0 2px var(--cg-primary-soft);
+    }
+    .cg-tile.alert-ring {
+      border-color: var(--cg-danger);
+    }
+
+    .cg-marquee {
+      position: fixed;
+      border: 1.5px solid var(--cg-primary);
+      background: var(--cg-primary-soft);
+      pointer-events: none;
+      z-index: 60;
+      display: none;
+    }
+
+    /* Slim custom scrollbars */
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--cg-border); border-radius: 99px; }
+
+    /* EduClean Ribbon Group */
+    .ribbon-group {
+      display: flex; flex-direction: column; justify-content: space-between;
+      padding: 6px 10px 4px 10px;
+      border-right: 1px solid var(--cg-border);
+      gap: 4px;
+    }
+    .ribbon-group:last-child { border-right: none; }
+    .ribbon-label {
+      font-size: 11px; color: var(--cg-muted); text-align: center; font-weight: 500;
+    }
+    .ribbon-btn {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 3px; padding: 6px 9px; border-radius: 7px; min-width: 68px;
+      border: 1px solid transparent; background: transparent; color: var(--cg-text);
+      font-size: 12px; font-weight: 500; cursor: pointer;
+    }
+    .ribbon-btn:hover { background: var(--cg-hover); border-color: var(--cg-border); }
+
+    @keyframes pulseDot { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+    .live-dot { animation: pulseDot 1.4s infinite; }
+  </style>
+</head>
+<body>
+  <div id="app-root" data-theme="dark">
+    <!-- 0. TOP PROTOTYPE SHOWCASE SWITCHER BAR -->
+    <div id="showcase-bar" class="cg-surface border-b px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0 text-xs">
+      <div class="flex items-center gap-2 min-w-0">
+        <div class="flex items-center gap-1.5 font-bold text-sm tracking-tight pr-2 border-r cg-border">
+          <span class="inline-flex items-center justify-center w-6 h-6 rounded-md text-white font-bold text-xs" style="background:var(--cg-primary)">CG</span>
+          <span>ClassGrid</span>
+          <span class="text-[11px] font-medium px-1.5 py-0.5 rounded" style="background:var(--cg-primary-soft); color:var(--cg-primary)">UI Showcase</span>
+        </div>
+        <div class="flex items-center gap-1 overflow-x-auto" id="variant-tabs">
+          <button data-variant="A" class="variant-tab px-2.5 py-1 rounded-md font-semibold cursor-pointer transition">A • Mission Control</button>
+          <button data-variant="B" class="variant-tab px-2.5 py-1 rounded-md font-semibold cursor-pointer transition">B • EduClean Pro</button>
+          <button data-variant="C" class="variant-tab px-2.5 py-1 rounded-md font-semibold cursor-pointer transition">C • Focus Classroom</button>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <span class="hidden md:inline cg-muted">MockAdapter: 80 PCs (Tauri IPC Ready)</span>
+        <button id="btn-lang" class="cg-btn !py-1 !px-2 text-xs" title="Chuyển ngôn ngữ / Switch Language">VI / EN</button>
+        <button id="btn-theme" class="cg-btn !py-1 !px-2.5 text-xs" title="Chuyển giao diện Sáng / Tối">☀️ / 🌙</button>
+      </div>
+    </div>
+
+    <!-- 1. LAYOUT-SPECIFIC TOP CHROME (Mission Control Command+Telemetry OR EduClean Ribbon OR Focus Filter Bar) -->
+    <div id="layout-header" class="shrink-0"></div>
+
+    <!-- 1b. ACTIVE FILE TRANSFER PROGRESS BANNER (P2P Distribute / Collect) -->
+    <div id="transfer-banner" class="hidden cg-surface border-b px-4 py-2 flex items-center justify-between gap-4 text-xs shrink-0">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span class="w-2.5 h-2.5 rounded-full live-dot shrink-0" style="background:var(--cg-success)"></span>
+        <div class="min-w-0">
+          <div id="transfer-title" class="font-semibold truncate"></div>
+          <div id="transfer-detail" class="cg-muted truncate"></div>
+        </div>
+      </div>
+      <div class="flex items-center gap-3 shrink-0">
+        <div class="w-44 h-2 rounded-full overflow-hidden" style="background:var(--cg-border)">
+          <div id="transfer-bar" class="h-full transition-all duration-200" style="width:0%; background:var(--cg-success)"></div>
+        </div>
+        <span id="transfer-pct" class="font-mono font-semibold tabular-nums w-20 text-right"></span>
+        <button id="transfer-close" class="cg-btn !py-0.5 !px-2 text-xs">✕</button>
+      </div>
+    </div>
+
+    <!-- 2. MAIN WORKSPACE (Optional Focus Left Rail + 80-Thumbnail Canvas Wall + Right Context Drawer) -->
+    <div class="flex-1 flex min-h-0 overflow-hidden relative">
+      <!-- Left Rail (Shown ONLY in Option C: Focus Classroom) -->
+      <aside id="focus-rail" class="hidden cg-surface border-r flex flex-col justify-between shrink-0 transition-all duration-150" style="width:56px"></aside>
+
+      <!-- Center: Controls strip + 80-Thumbnail Wall -->
+      <main class="flex-1 flex flex-col min-w-0 min-h-0 relative">
+        <!-- Sub-bar for Grid Zoom / Density / Selection Info -->
+        <div id="grid-subbar" class="cg-surface border-b px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0"></div>
+
+        <!-- Scrollable 80-Thumbnail Grid Container (supports rubberband drag-select) -->
+        <div id="grid-scroll" class="flex-1 overflow-y-auto p-3 relative">
+          <div id="student-grid" class="grid gap-2.5"></div>
+        </div>
+
+        <!-- Floating Action Bar (Option C when >= 1 student selected) -->
+        <div id="floating-bar" class="hidden absolute bottom-4 left-1/2 -translate-x-1/2 z-40 cg-surface border rounded-xl px-3 py-2 flex items-center gap-2" style="box-shadow:var(--cg-shadow)"></div>
+      </main>
+
+      <!-- Right Context Detail Drawer (Quick Preview + Specs + Violation Log + 1-to-1 Remote Control) -->
+      <aside id="detail-drawer" class="hidden cg-surface border-l w-80 lg:w-96 flex flex-col shrink-0 overflow-y-auto"></aside>
+    </div>
+
+    <!-- 3. BOTTOM STATUS BAR (Always visible in all 3 options) -->
+    <footer id="status-bar" class="cg-surface border-t px-3 py-1.5 flex flex-wrap items-center justify-between gap-3 text-xs shrink-0"></footer>
+
+    <!-- Rubberband Drag Selection Box -->
+    <div id="marquee" class="cg-marquee"></div>
+
+    <!-- Modal Overlay (File Distribute / Collect / Power Confirm / Message / 1-to-1 Remote Control) -->
+    <div id="modal-backdrop" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4" style="background:rgba(2,6,23,0.68)">
+      <div id="modal-box" class="cg-surface border rounded-xl w-full max-w-lg overflow-hidden" style="box-shadow:var(--cg-shadow)"></div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toast-area" class="fixed bottom-11 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+  </div>
+
+  <script>
+  (() => {
+    // =========================================================================
+    // 1. I18N MODULE (VI default, EN ready)
+    // =========================================================================
+    const I18N = {
+      vi: {
+        broadcastStart: 'Trình chiếu 1→80',
+        broadcastStop: 'Dừng trình chiếu',
+        monitor1: 'Màn hình 1 (1080p)',
+        monitor2: 'Màn hình 2 (Máy chiếu)',
+        modeAuto: 'Tự động (Auto)',
+        modeMulticast: 'Multicast + FEC',
+        modeRelay: 'Relay Tree K=5',
+        lock: 'Khóa màn hình',
+        unlock: 'Mở khóa',
+        blockNet: 'Chặn Internet',
+        blockApp: 'Chặn ứng dụng',
+        examMode: 'Chế độ Thi cử',
+        sendFile: 'Gửi file (P2P)',
+        collectFile: 'Thu bài tập',
+        wol: 'Bật máy (WoL)',
+        power: 'Tắt / Khởi động lại',
+        message: 'Gửi thông báo',
+        remoteCtrl: 'Điều khiển từ xa (1-to-1)',
+        selectAll: 'Chọn tất cả',
+        clearSel: 'Bỏ chọn',
+        searchPlaceholder: 'Tìm tên máy, học sinh, IP...',
+        filterAll: 'Tất cả',
+        filterOnline: 'Online',
+        filterLocked: 'Đang khóa',
+        filterHand: 'Giơ tay',
+        filterAlert: 'Vi phạm',
+        filterRelay: 'Relay Node',
+        grpBroadcast: 'Trình chiếu',
+        grpMonitor: 'Giám sát & Khóa',
+        grpRestrict: 'Chặn & Thi cử',
+        grpFiles: 'Gửi / Thu bài',
+        grpSystem: 'Hệ thống',
+        selectedCount: (n) => n > 0 ? `Đang chọn ${n} máy` : 'Toàn lớp (chưa chọn riêng)',
+        licenseLabel: 'Bản quyền',
+        nicLabel: 'Băng thông NIC',
+        transportLabel: 'Truyền tải',
+        onlineLabel: 'Trực tuyến',
+        offlineText: 'Ngoại tuyến',
+        lockedBadge: 'ĐANG KHÓA',
+        handBadge: 'Giơ tay',
+        relayBadge: 'Relay T1',
+        alertBadge: 'Vi phạm',
+        netBlockBadge: 'Chặn mạng',
+        appBlockBadge: 'Chặn app',
+        noViolations: 'Không có cảnh báo vi phạm nào trong ca học.',
+        specsTitle: 'Thông số phần cứng & Agent',
+        logsTitle: 'Nhật ký chặn ứng dụng / Web',
+        quickStudentActions: 'Thao tác nhanh trên máy này',
+        lowerHand: 'Hạ tay phát biểu',
+        confirmPowerTitle: 'Xác nhận thao tác nguồn hệ thống',
+        confirmPowerWarn: 'Hành động này tác động trực tiếp đến máy học sinh đang mở. Hãy kiểm tra kỹ phạm vi áp dụng trước khi thực thi.',
+        cancel: 'Hủy bỏ',
+        execute: 'Thực hiện',
+      },
+      en: {
+        broadcastStart: 'Broadcast 1→80',
+        broadcastStop: 'Stop Broadcast',
+        monitor1: 'Monitor 1 (1080p)',
+        monitor2: 'Monitor 2 (Projector)',
+        modeAuto: 'Auto Probe',
+        modeMulticast: 'Multicast + FEC',
+        modeRelay: 'Relay Tree K=5',
+        lock: 'Lock Screen',
+        unlock: 'Unlock',
+        blockNet: 'Block Internet',
+        blockApp: 'Block Apps',
+        examMode: 'Exam Mode',
+        sendFile: 'Distribute (P2P)',
+        collectFile: 'Collect Work',
+        wol: 'Wake-on-LAN',
+        power: 'Shutdown / Restart',
+        message: 'Send Message',
+        remoteCtrl: 'Remote Control (1-to-1)',
+        selectAll: 'Select All',
+        clearSel: 'Clear',
+        searchPlaceholder: 'Search PC, student, IP...',
+        filterAll: 'All',
+        filterOnline: 'Online',
+        filterLocked: 'Locked',
+        filterHand: 'Hand Raised',
+        filterAlert: 'Violations',
+        filterRelay: 'Relay Node',
+        grpBroadcast: 'Broadcast',
+        grpMonitor: 'Monitor & Lock',
+        grpRestrict: 'Filter & Exam',
+        grpFiles: 'File Transfer',
+        grpSystem: 'System',
+        selectedCount: (n) => n > 0 ? `${n} selected` : 'Entire classroom',
+        licenseLabel: 'License Seats',
+        nicLabel: 'NIC Bandwidth',
+        transportLabel: 'Transport',
+        onlineLabel: 'Online',
+        offlineText: 'Offline',
+        lockedBadge: 'LOCKED',
+        handBadge: 'Hand Up',
+        relayBadge: 'Relay T1',
+        alertBadge: 'Violation',
+        netBlockBadge: 'Net Blocked',
+        appBlockBadge: 'App Blocked',
+        noViolations: 'No policy violations recorded in this session.',
+        specsTitle: 'Machine & Agent Specs',
+        logsTitle: 'Blocked Apps / Web Log',
+        quickStudentActions: 'Quick Actions for This PC',
+        lowerHand: 'Lower Hand',
+        confirmPowerTitle: 'Confirm System Power Action',
+        confirmPowerWarn: 'This will immediately affect running student machines. Verify target scope before proceeding.',
+        cancel: 'Cancel',
+        execute: 'Confirm',
+      }
+    };
+
+    // =========================================================================
+    // 2. DECOUPLED MOCK ADAPTER (Exact mirror of Tauri IPC interface)
+    // =========================================================================
+    class MockClassroomAdapter {
+      constructor() {
+        const lasts = ['Nguyễn', 'Trần', 'Lê', 'Phạm', 'Hoàng', 'Huỳnh', 'Phan', 'Vũ', 'Võ', 'Đặng', 'Bùi', 'Đỗ'];
+        const mids = ['Minh', 'Quốc', 'Thị', 'Đức', 'Gia', 'Ngọc', 'Thanh', 'Tuấn', 'Khánh', 'Hải', 'Bảo', 'Phương'];
+        const firsts = ['Anh', 'Bảo', 'Hương', 'Khang', 'Linh', 'Nam', 'Vy', 'Long', 'Trang', 'Dũng', 'Nhi', 'Huy', 'Khoa', 'Thảo', 'Phúc', 'Quân'];
+        const apps = ['vscode', 'browser', 'word', 'slides', 'vscode', 'desktop', 'paint'];
+
+        const offlineSet = new Set([19, 44, 63, 78]);
+        const handSet = new Set([7, 23, 52]);
+        const violationsByIdx = {
+          12: [{ ts: '08:14:22', kind: 'app', detail: 'Chặn chrome.exe (đổi tên thành notepad.exe)', detector: 'ETW PE OriginalFilename' }],
+          34: [{ ts: '08:16:05', kind: 'web', detail: 'Chặn truy cập www.youtube.com', detector: 'Local DNS NXDOMAIN' }],
+          61: [{ ts: '08:17:41', kind: 'usb', detail: 'Chặn chạy E:\\portable_game.exe từ USB', detector: 'ETW Removable Drive' }],
+        };
+
+        this.students = Array.from({ length: 80 }, (_, idx) => {
+          const n = idx + 1;
+          const code = String(n).padStart(2, '0');
+          const offline = offlineSet.has(n);
+          return {
+            machineId: `LAB01-PC${code}`,
+            computerName: `PC-${code}`,
+            studentName: `${lasts[idx % lasts.length]} ${mids[(idx * 3) % mids.length]} ${firsts[(idx * 5) % firsts.length]}`,
+            ip: `192.168.1.${100 + n}`,
+            mac: `02:00:43:47:01:${n.toString(16).padStart(2, '0').toUpperCase()}`,
+            status: offline ? 'offline' : 'online',
+            nicSpeedMbps: n <= 16 ? 1000 : 100,
+            cpuPct: offline ? 0 : 8 + ((idx * 17) % 44),
+            ramUsedMb: offline ? 0 : 2100 + ((idx * 131) % 3300),
+            ramTotalMb: n <= 20 ? 16384 : 8192,
+            agentRamMb: offline ? 0 : 13 + (idx % 5),
+            relayTier: n <= 5 ? 1 : n <= 25 ? 2 : 3,
+            locked: n === 15 || n === 16,
+            internetBlocked: n === 34 || n === 35,
+            appBlocked: n === 12 || n === 61,
+            handRaised: handSet.has(n),
+            activeApp: apps[idx % apps.length],
+            violations: violationsByIdx[n] ? [...violationsByIdx[n]] : [],
+          };
+        });
+
+        this.telemetry = {
+          onlineCount: 76,
+          totalCount: 80,
+          licenseMaxSeats: 80,
+          licenseOrg: 'THPT Nguyễn Trãi — Phòng Lab 01',
+          broadcastActive: false,
+          broadcastMonitor: 1,
+          broadcastMode: 'auto',
+          effectiveTransport: 'Multicast + FEC',
+          nicMbps: 1.9,
+          fecRecovered: 142,
+          packetLossPct: 0.2,
+          examMode: false,
+          bwHistory: [1.8, 1.9, 2.0, 1.8, 1.9, 2.1, 1.9, 1.8, 1.9, 2.0, 1.9, 1.9, 1.8, 2.0, 1.9, 1.9, 2.0, 1.9, 1.8, 1.9],
+          activeTransfer: null,
+        };
+        this.listeners = new Set();
+        this.transferTimer = null;
+        this.tickCount = 0;
+      }
+
+      subscribe(fn) {
+        this.listeners.add(fn);
+        return () => this.listeners.delete(fn);
+      }
+
+      recomputeTelemetry() {
+        const online = this.students.filter(s => s.status === 'online').length;
+        this.telemetry.onlineCount = online;
+        const thumbMbps = online * 0.025;
+        const bcastMbps = this.telemetry.broadcastActive
+          ? (this.telemetry.effectiveTransport === 'Multicast + FEC' ? 4.6 : 23.0)
+          : 0;
+        const jitter = (Math.sin(this.tickCount * 0.9) * 0.25);
+        const total = Math.max(0.4, Number((thumbMbps + bcastMbps + jitter).toFixed(1)));
+        this.telemetry.nicMbps = total;
+        this.telemetry.bwHistory.push(total);
+        if (this.telemetry.bwHistory.length > 26) this.telemetry.bwHistory.shift();
+        if (this.telemetry.broadcastActive) {
+          this.telemetry.fecRecovered += Math.floor(Math.random() * 4);
+        }
+      }
+
+      emit(structureChanged = true) {
+        this.recomputeTelemetry();
+        this.listeners.forEach(fn => fn(this.students, this.telemetry, structureChanged));
+      }
+
+      simulateLiveTick() {
+        this.tickCount++;
+        // Subtle live CPU fluctuation on a few online PCs
+        for (let i = 0; i < 8; i++) {
+          const idx = (this.tickCount * 7 + i * 9) % 80;
+          const s = this.students[idx];
+          if (s.status === 'online') {
+            s.cpuPct = Math.max(4, Math.min(88, s.cpuPct + (Math.random() > 0.5 ? 2 : -2)));
+          }
+        }
+        this.emit(false);
+      }
+
+      setBroadcast(active, monitor, mode) {
+        this.telemetry.broadcastActive = active;
+        if (monitor) this.telemetry.broadcastMonitor = monitor;
+        if (mode) this.telemetry.broadcastMode = mode;
+        this.telemetry.effectiveTransport =
+          this.telemetry.broadcastMode === 'relay_tree' ? 'Relay Tree K=5' : 'Multicast + FEC';
+        this.emit();
+      }
+
+      setLock(ids, locked) {
+        const set = new Set(ids);
+        this.students.forEach(s => {
+          if (s.status === 'online' && (set.size === 0 || set.has(s.machineId))) s.locked = locked;
+        });
+        this.emit();
+      }
+
+      setInternetBlock(ids, blocked) {
+        const set = new Set(ids);
+        this.students.forEach(s => {
+          if (s.status === 'online' && (set.size === 0 || set.has(s.machineId))) s.internetBlocked = blocked;
+        });
+        this.emit();
+      }
+
+      setAppBlock(ids, blocked) {
+        const set = new Set(ids);
+        this.students.forEach(s => {
+          if (s.status === 'online' && (set.size === 0 || set.has(s.machineId))) s.appBlocked = blocked;
+        });
+        this.emit();
+      }
+
+      setExamMode(enabled) {
+        this.telemetry.examMode = enabled;
+        this.students.forEach(s => {
+          if (s.status === 'online') {
+            s.internetBlocked = enabled;
+            s.appBlocked = enabled;
+          }
+        });
+        this.emit();
+      }
+
+      clearHand(machineId) {
+        const s = this.students.find(x => x.machineId === machineId);
+        if (s) s.handRaised = false;
+        this.emit();
+      }
+
+      wakeOnLan(ids) {
+        const set = new Set(ids);
+        let woken = 0;
+        this.students.forEach(s => {
+          if (s.status === 'offline' && (set.size === 0 || set.has(s.machineId))) {
+            s.status = 'online';
+            s.cpuPct = 15;
+            s.ramUsedMb = 2400;
+            s.agentRamMb = 14;
+            woken++;
+          }
+        });
+        this.emit();
+        return woken;
+      }
+
+      powerAction(ids, action) {
+        const set = new Set(ids);
+        let count = 0;
+        this.students.forEach(s => {
+          if (s.status === 'online' && (set.size === 0 || set.has(s.machineId))) {
+            count++;
+            if (action === 'shutdown') {
+              s.status = 'offline';
+              s.locked = false;
+              s.handRaised = false;
+              s.cpuPct = 0;
+              s.ramUsedMb = 0;
+              s.agentRamMb = 0;
+            }
+          }
+        });
+        this.emit();
+        return count;
+      }
+
+      startTransfer(kind, title, detail, ids) {
+        if (this.transferTimer) clearInterval(this.transferTimer);
+        const set = new Set(ids);
+        const total = this.students.filter(s => s.status === 'online' && (set.size === 0 || set.has(s.machineId))).length;
+        let done = 0;
+        this.telemetry.activeTransfer = { kind, title, detail, done: 0, total, pct: 0, active: true };
+        this.emit();
+
+        this.transferTimer = setInterval(() => {
+          done = Math.min(total, done + (kind === 'distribute' ? 9 : 4));
+          const pct = total > 0 ? Math.round((done / total) * 100) : 100;
+          this.telemetry.activeTransfer = { kind, title, detail, done, total, pct, active: done < total };
+          this.emit();
+          if (done >= total) {
+            clearInterval(this.transferTimer);
+            this.transferTimer = null;
+          }
+        }, 240);
+      }
+
+      dismissTransfer() {
+        if (this.transferTimer) clearInterval(this.transferTimer);
+        this.telemetry.activeTransfer = null;
+        this.emit();
+      }
+    }
+
+    // =========================================================================
+    // 3. INLINE SVG ICONS (Zero external CDN dependencies)
+    // =========================================================================
+    const ICON = {
+      cast: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16.1A5 5 0 0 1 5.9 20M2 12.05A9 9 0 0 1 9.95 20M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/><line x1="2" y1="20" x2="2.01" y2="20"/></svg>`,
+      lock: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`,
+      unlock: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>`,
+      globeOff: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>`,
+      shield: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
+      exam: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>`,
+      sendFile: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`,
+      collectFile: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+      power: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>`,
+      zap: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
+      chat: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`,
+      monitor: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>`,
+      menu: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>`,
+      hand: `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M18 8.5V4a1.5 1.5 0 0 0-3 0v3.5h-1V2.5a1.5 1.5 0 0 0-3 0v5h-1V4a1.5 1.5 0 0 0-3 0v6.5L5.6 9.3a1.5 1.5 0 1 0-2.1 2.1l4.7 5.8A6 6 0 0 0 12.9 20H15a5 5 0 0 0 5-5V8.5a1.5 1.5 0 0 0-2 0z"/></svg>`,
+      alert: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
+    };
+
+    // =========================================================================
+    // 4. APPLICATION UI STATE
+    // =========================================================================
+    const adapter = new MockClassroomAdapter();
+    const state = {
+      variant: 'A', // 'A' Mission Control | 'B' EduClean Pro | 'C' Focus Classroom
+      theme: 'dark',
+      lang: 'vi',
+      gridCols: 8,  // 4, 6, 8, 10
+      filter: 'all', // all | online | locked | hand | alert | relay
+      search: '',
+      selectedIds: new Set(),
+      lastClickedId: null,
+      inspectedId: 'LAB01-PC12', // Open an interesting PC with a violation log by default
+      focusRailExpanded: false,
+      remoteTargetId: null,
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const t = (k) => I18N[state.lang][k] ?? k;
+
+    function showToast(msg, tone = 'info') {
+      const area = $('toast-area');
+      const el = document.createElement('div');
+      const color = tone === 'danger' ? 'var(--cg-danger)' : tone === 'warn' ? 'var(--cg-warn)' : tone === 'success' ? 'var(--cg-success)' : 'var(--cg-primary)';
+      el.className = 'cg-surface border rounded-lg px-3 py-2 text-xs font-medium flex items-center gap-2 pointer-events-auto';
+      el.style.boxShadow = 'var(--cg-shadow)';
+      el.style.borderLeft = `3px solid ${color}`;
+      el.innerHTML = `<span class="w-2 h-2 rounded-full shrink-0" style="background:${color}"></span><span>${msg}</span>`;
+      area.appendChild(el);
+      setTimeout(() => el.remove(), 3200);
+    }
+
+    function filteredStudents() {
+      const q = state.search.trim().toLowerCase();
+      return adapter.students.filter(s => {
+        if (state.filter === 'online' && s.status !== 'online') return false;
+        if (state.filter === 'locked' && !s.locked) return false;
+        if (state.filter === 'hand' && !s.handRaised) return false;
+        if (state.filter === 'alert' && s.violations.length === 0) return false;
+        if (state.filter === 'relay' && s.relayTier !== 1) return false;
+        if (q) {
+          return s.computerName.toLowerCase().includes(q)
+            || s.studentName.toLowerCase().includes(q)
+            || s.ip.includes(q);
+        }
+        return true;
+      });
+    }
+
+    function selectedArray() {
+      return Array.from(state.selectedIds);
+    }
+
+    // =========================================================================
+    // 5. LIVE CANVAS THUMBNAIL RENDERER (Simulates WebGL2/DXGI Thumbnail Wall)
+    // =========================================================================
+    function drawStudentScreen(canvas, student, broadcastActive, tick, large = false) {
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      if (student.status === 'offline') {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, 0); ctx.lineTo(w, h);
+        ctx.moveTo(w, 0); ctx.lineTo(0, h);
+        ctx.stroke();
+        ctx.fillStyle = '#64748b';
+        ctx.font = `600 ${large ? 14 : 10}px system-ui`;
+        ctx.textAlign = 'center';
+        ctx.fillText('NO SIGNAL', w / 2, h / 2 + 4);
+        return;
+      }
+
+      if (student.locked) {
+        ctx.fillStyle = '#18181b';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.14)';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#f59e0b';
+        ctx.font = `700 ${large ? 15 : 10}px system-ui`;
+        ctx.textAlign = 'center';
+        ctx.fillText('🔒 ' + t('lockedBadge'), w / 2, h / 2 + 4);
+        return;
+      }
+
+      if (broadcastActive) {
+        // Teacher 1080p Broadcast live screen mirrored to all online PCs
+        ctx.fillStyle = '#0b192c';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#172a45';
+        ctx.fillRect(0, 0, w, h * 0.16);
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(w * 0.06, h * 0.24, w * 0.52, h * 0.1);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(w * 0.06, h * 0.42, w * 0.82, h * 0.06);
+        ctx.fillRect(w * 0.06, h * 0.54, w * 0.68, h * 0.06);
+        ctx.fillStyle = '#10b981';
+        ctx.fillRect(w * 0.06, h * 0.68, w * 0.42, h * 0.18);
+        // Live badge
+        ctx.fillStyle = 'rgba(14,165,233,0.92)';
+        ctx.fillRect(w - (large ? 92 : 54), 4, large ? 86 : 50, large ? 20 : 13);
+        ctx.fillStyle = '#fff';
+        ctx.font = `700 ${large ? 11 : 8}px system-ui`;
+        ctx.textAlign = 'center';
+        ctx.fillText('LIVE 1080p', w - (large ? 49 : 29), large ? 17 : 13);
+        return;
+      }
+
+      // Draw realistic mock application window
+      const seed = parseInt(student.computerName.slice(3), 10) || 1;
+      if (student.activeApp === 'vscode') {
+        ctx.fillStyle = '#1e1e2e';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#181825';
+        ctx.fillRect(0, 0, w * 0.18, h);
+        ctx.fillStyle = '#11111b';
+        ctx.fillRect(0, 0, w, h * 0.12);
+        const colors = ['#89b4fa', '#a6e3a1', '#f9e2af', '#cba6f7', '#cdd6f4'];
+        for (let r = 0; r < 6; r++) {
+          ctx.fillStyle = colors[(r + seed) % colors.length];
+          const indent = ((r + seed) % 3) * (w * 0.04);
+          const len = w * (0.28 + (((r * 13 + seed) % 5) * 0.09));
+          ctx.fillRect(w * 0.23 + indent, h * (0.20 + r * 0.11), len, Math.max(2, h * 0.045));
+        }
+        // Subtle blinking cursor
+        if ((tick + seed) % 2 === 0) {
+          ctx.fillStyle = '#f5e0dc';
+          ctx.fillRect(w * 0.56, h * 0.53, 2, h * 0.07);
+        }
+      } else if (student.activeApp === 'browser') {
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(0, 0, w, h * 0.19);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(w * 0.15, h * 0.05, w * 0.70, h * 0.09);
+        ctx.fillStyle = '#2563eb';
+        ctx.fillRect(w * 0.08, h * 0.28, w * 0.50, h * 0.11);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(w * 0.08, h * 0.46, w * 0.84, h * 0.07);
+        ctx.fillRect(w * 0.08, h * 0.58, w * 0.72, h * 0.07);
+        ctx.fillStyle = '#93c5fd';
+        ctx.fillRect(w * 0.08, h * 0.72, w * 0.36, h * 0.18);
+        ctx.fillRect(w * 0.48, h * 0.72, w * 0.36, h * 0.18);
+      } else if (student.activeApp === 'word') {
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#1d4ed8';
+        ctx.fillRect(0, 0, w, h * 0.14);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(w * 0.14, h * 0.20, w * 0.72, h * 0.75);
+        ctx.fillStyle = '#334155';
+        for (let r = 0; r < 5; r++) {
+          ctx.fillRect(w * 0.20, h * (0.30 + r * 0.11), w * (0.45 + (r % 2) * 0.12), Math.max(2, h * 0.04));
+        }
+      } else if (student.activeApp === 'slides') {
+        ctx.fillStyle = '#fff7ed';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#ea580c';
+        ctx.fillRect(0, 0, w, h * 0.14);
+        ctx.fillStyle = '#fed7aa';
+        ctx.fillRect(0, h * 0.14, w * 0.20, h * 0.86);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(w * 0.25, h * 0.22, w * 0.68, h * 0.68);
+        ctx.fillStyle = '#fb923c';
+        ctx.fillRect(w * 0.32, h * 0.32, w * 0.40, h * 0.12);
+        ctx.fillStyle = '#0ea5e9';
+        ctx.fillRect(w * 0.34, h * 0.54, w * 0.12, h * 0.25);
+        ctx.fillStyle = '#10b981';
+        ctx.fillRect(w * 0.50, h * 0.60, w * 0.12, h * 0.19);
+        ctx.fillStyle = '#6366f1';
+        ctx.fillRect(w * 0.66, h * 0.48, w * 0.12, h * 0.31);
+      } else if (student.activeApp === 'paint') {
+        ctx.fillStyle = '#f1f5f9';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(w * 0.08, h * 0.16, w * 0.84, h * 0.76);
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath(); ctx.arc(w * 0.36, h * 0.52, h * 0.18, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#f43f5e';
+        ctx.fillRect(w * 0.52, h * 0.38, w * 0.22, h * 0.30);
+      } else {
+        // Desktop wallpaper
+        const grad = ctx.createLinearGradient(0, 0, w, h);
+        grad.addColorStop(0, '#0f4c81');
+        grad.addColorStop(1, '#1e3a8a');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = 'rgba(15,23,42,0.75)';
+        ctx.fillRect(0, h * 0.86, w, h * 0.14);
+      }
+    }
+
+    function drawSparkline(canvas, values) {
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+      if (values.length < 2) return;
+      const maxVal = Math.max(10, ...values) * 1.15;
+      ctx.beginPath();
+      values.forEach((v, i) => {
+        const x = (i / (values.length - 1)) * w;
+        const y = h - (v / maxVal) * (h - 4) - 2;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = adapter.telemetry.broadcastActive ? '#10b981' : '#38bdf8';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    }
+
+    // =========================================================================
+    // 6. RENDER TOP HEADER FOR EACH OF THE 3 DESIGN VARIANTS
+    // =========================================================================
+    function renderLayoutHeader() {
+      const tel = adapter.telemetry;
+      const selCount = state.selectedIds.size;
+      const targetSuffix = selCount > 0 ? ` (${selCount})` : '';
+      const host = $('layout-header');
+
+      if (state.variant === 'A') {
+        // OPTION A: MISSION CONTROL (Compact Command Strip + Live LAN Telemetry Bar)
+        const alertStudents = adapter.students.filter(s => s.violations.length > 0);
+        host.innerHTML = `
+          <div class="cg-surface border-b px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <button data-act="broadcast" class="cg-btn ${tel.broadcastActive ? 'cg-btn-danger-solid' : 'cg-btn-primary'} !px-3.5">
+                ${ICON.cast}<span>${tel.broadcastActive ? t('broadcastStop') : t('broadcastStart')}</span>
+              </button>
+              <select id="sel-monitor" class="cg-btn !py-1.5 !px-2 text-xs">
+                <option value="1" ${tel.broadcastMonitor === 1 ? 'selected' : ''}>${t('monitor1')}</option>
+                <option value="2" ${tel.broadcastMonitor === 2 ? 'selected' : ''}>${t('monitor2')}</option>
+              </select>
+              <select id="sel-mode" class="cg-btn !py-1.5 !px-2 text-xs">
+                <option value="auto" ${tel.broadcastMode === 'auto' ? 'selected' : ''}>${t('modeAuto')}</option>
+                <option value="multicast_fec" ${tel.broadcastMode === 'multicast_fec' ? 'selected' : ''}>${t('modeMulticast')}</option>
+                <option value="relay_tree" ${tel.broadcastMode === 'relay_tree' ? 'selected' : ''}>${t('modeRelay')}</option>
+              </select>
+              <span class="h-5 w-px mx-0.5" style="background:var(--cg-border)"></span>
+              <button data-act="lock" class="cg-btn cg-btn-warn">${ICON.lock}<span>${t('lock')}${targetSuffix}</span></button>
+              <button data-act="unlock" class="cg-btn">${ICON.unlock}<span>${t('unlock')}</span></button>
+              <button data-act="blockNet" class="cg-btn">${ICON.globeOff}<span>${t('blockNet')}${targetSuffix}</span></button>
+              <button data-act="exam" class="cg-btn ${tel.examMode ? 'cg-btn-danger-solid' : 'cg-btn-warn'}">${ICON.exam}<span>${t('examMode')}</span></button>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button data-act="distribute" class="cg-btn">${ICON.sendFile}<span>${t('sendFile')}</span></button>
+              <button data-act="collect" class="cg-btn">${ICON.collectFile}<span>${t('collectFile')}</span></button>
+              <button data-act="message" class="cg-btn">${ICON.chat}<span>${t('message')}</span></button>
+              <button data-act="wol" class="cg-btn">${ICON.zap}<span>${t('wol')}</span></button>
+              <button data-act="power" class="cg-btn cg-btn-danger">${ICON.power}<span>${t('power')}</span></button>
+            </div>
+          </div>
+
+          <!-- Dedicated Mission Control Telemetry & Alert Strip -->
+          <div class="cg-elevated border-b px-3 py-1.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div class="flex flex-wrap items-center gap-4">
+              <div class="flex items-center gap-2">
+                <span class="cg-muted">LAN NIC:</span>
+                <span class="font-mono font-bold tabular-nums" style="color:${tel.broadcastActive ? 'var(--cg-success)' : 'var(--cg-primary)'}">${tel.nicMbps.toFixed(1)} Mbps</span>
+                <canvas id="mc-sparkline" width="90" height="22" class="rounded"></canvas>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="cg-muted">Mode:</span>
+                <span class="font-semibold px-1.5 py-0.5 rounded" style="background:var(--cg-primary-soft); color:var(--cg-primary)">${tel.effectiveTransport}</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="cg-muted">FEC Repaired:</span>
+                <span class="font-mono font-semibold tabular-nums">${tel.fecRecovered} frames</span>
+                <span class="cg-muted">(${tel.packetLossPct}% loss)</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded font-semibold" style="background:var(--cg-danger-soft); color:var(--cg-danger)">
+                ${ICON.alert} ${alertStudents.length} ${t('filterAlert')}
+              </span>
+              <span class="cg-muted truncate max-w-xs">${alertStudents[0] ? `${alertStudents[0].computerName}: ${alertStudents[0].violations[0].detail}` : t('noViolations')}</span>
+            </div>
+          </div>
+        `;
+        drawSparkline($('mc-sparkline'), tel.bwHistory);
+      } else if (state.variant === 'B') {
+        // OPTION B: EDUCLEAN PRO (5-Group Office-Style Teaching Ribbon)
+        host.innerHTML = `
+          <div class="cg-surface border-b px-2 py-1 flex items-stretch overflow-x-auto">
+            <!-- Group 1: Broadcast -->
+            <div class="ribbon-group">
+              <div class="flex items-center gap-1.5">
+                <button data-act="broadcast" class="ribbon-btn !px-3 ${tel.broadcastActive ? 'cg-btn-danger-solid' : 'cg-btn-primary'}">
+                  ${ICON.cast}<span>${tel.broadcastActive ? t('broadcastStop') : t('broadcastStart')}</span>
+                </button>
+                <div class="flex flex-col gap-1">
+                  <select id="sel-monitor" class="cg-btn !py-0.5 !px-2 text-[11.5px]">
+                    <option value="1" ${tel.broadcastMonitor === 1 ? 'selected' : ''}>${t('monitor1')}</option>
+                    <option value="2" ${tel.broadcastMonitor === 2 ? 'selected' : ''}>${t('monitor2')}</option>
+                  </select>
+                  <select id="sel-mode" class="cg-btn !py-0.5 !px-2 text-[11.5px]">
+                    <option value="auto" ${tel.broadcastMode === 'auto' ? 'selected' : ''}>${t('modeAuto')}</option>
+                    <option value="multicast_fec" ${tel.broadcastMode === 'multicast_fec' ? 'selected' : ''}>${t('modeMulticast')}</option>
+                    <option value="relay_tree" ${tel.broadcastMode === 'relay_tree' ? 'selected' : ''}>${t('modeRelay')}</option>
+                  </select>
+                </div>
+              </div>
+              <div class="ribbon-label">${t('grpBroadcast')}</div>
+            </div>
+
+            <!-- Group 2: Monitor & Lock -->
+            <div class="ribbon-group">
+              <div class="flex items-center gap-1">
+                <button data-act="lock" class="ribbon-btn" style="color:var(--cg-warn)">${ICON.lock}<span>${t('lock')}${targetSuffix}</span></button>
+                <button data-act="unlock" class="ribbon-btn" style="color:var(--cg-success)">${ICON.unlock}<span>${t('unlock')}</span></button>
+                <button data-act="remoteSelected" class="ribbon-btn" style="color:var(--cg-primary)">${ICON.monitor}<span>1-to-1</span></button>
+              </div>
+              <div class="ribbon-label">${t('grpMonitor')}</div>
+            </div>
+
+            <!-- Group 3: Filter & Exam -->
+            <div class="ribbon-group">
+              <div class="flex items-center gap-1">
+                <button data-act="blockNet" class="ribbon-btn">${ICON.globeOff}<span>${t('blockNet')}</span></button>
+                <button data-act="blockApp" class="ribbon-btn">${ICON.shield}<span>${t('blockApp')}</span></button>
+                <button data-act="exam" class="ribbon-btn ${tel.examMode ? 'cg-btn-danger-solid' : ''}" style="${tel.examMode ? '' : 'color:var(--cg-warn)'}">${ICON.exam}<span>${t('examMode')}</span></button>
+              </div>
+              <div class="ribbon-label">${t('grpRestrict')}</div>
+            </div>
+
+            <!-- Group 4: File Transfer -->
+            <div class="ribbon-group">
+              <div class="flex items-center gap-1">
+                <button data-act="distribute" class="ribbon-btn" style="color:var(--cg-success)">${ICON.sendFile}<span>${t('sendFile')}</span></button>
+                <button data-act="collect" class="ribbon-btn" style="color:var(--cg-primary)">${ICON.collectFile}<span>${t('collectFile')}</span></button>
+              </div>
+              <div class="ribbon-label">${t('grpFiles')}</div>
+            </div>
+
+            <!-- Group 5: System -->
+            <div class="ribbon-group">
+              <div class="flex items-center gap-1">
+                <button data-act="wol" class="ribbon-btn">${ICON.zap}<span>${t('wol')}</span></button>
+                <button data-act="message" class="ribbon-btn">${ICON.chat}<span>${t('message')}</span></button>
+                <button data-act="power" class="ribbon-btn" style="color:var(--cg-danger)">${ICON.power}<span>${t('power')}</span></button>
+              </div>
+              <div class="ribbon-label">${t('grpSystem')}</div>
+            </div>
+          </div>
+        `;
+      } else {
+        // OPTION C: FOCUS CLASSROOM (Ultra-Minimal Top Bar -> 85-90% Space for Grid!)
+        host.innerHTML = `
+          <div class="cg-surface border-b px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2 flex-wrap">
+              <button data-act="broadcast" class="cg-btn ${tel.broadcastActive ? 'cg-btn-danger-solid' : 'cg-btn-primary'}">
+                ${ICON.cast}<span>${tel.broadcastActive ? t('broadcastStop') : t('broadcastStart')}</span>
+                <kbd class="ml-1 px-1 rounded text-[10px] opacity-80" style="background:rgba(255,255,255,0.2)">B</kbd>
+              </button>
+              <button data-act="exam" class="cg-btn ${tel.examMode ? 'cg-btn-danger-solid' : 'cg-btn-warn'}">
+                ${ICON.exam}<span>${t('examMode')}</span>
+                <kbd class="ml-1 px-1 rounded text-[10px] opacity-75" style="background:rgba(0,0,0,0.12)">E</kbd>
+              </button>
+              <span class="h-4 w-px" style="background:var(--cg-border)"></span>
+              ${renderFilterChipsHtml()}
+            </div>
+            <div class="flex items-center gap-2">
+              <select id="sel-monitor" class="cg-btn !py-1 !px-2 text-xs">
+                <option value="1" ${tel.broadcastMonitor === 1 ? 'selected' : ''}>M1</option>
+                <option value="2" ${tel.broadcastMonitor === 2 ? 'selected' : ''}>M2</option>
+              </select>
+              <select id="sel-mode" class="cg-btn !py-1 !px-2 text-xs">
+                <option value="auto" ${tel.broadcastMode === 'auto' ? 'selected' : ''}>Auto</option>
+                <option value="multicast_fec" ${tel.broadcastMode === 'multicast_fec' ? 'selected' : ''}>Multicast</option>
+                <option value="relay_tree" ${tel.broadcastMode === 'relay_tree' ? 'selected' : ''}>Relay K=5</option>
+              </select>
+            </div>
+          </div>
+        `;
+      }
+
+      // Bind Monitor & Mode dropdowns
+      const selMon = $('sel-monitor');
+      if (selMon) selMon.onchange = (e) => {
+        adapter.setBroadcast(adapter.telemetry.broadcastActive, Number(e.target.value), adapter.telemetry.broadcastMode);
+        showToast(`Đã chọn ${e.target.value === '1' ? t('monitor1') : t('monitor2')}`);
+      };
+      const selMode = $('sel-mode');
+      if (selMode) selMode.onchange = (e) => {
+        adapter.setBroadcast(adapter.telemetry.broadcastActive, adapter.telemetry.broadcastMonitor, e.target.value);
+        showToast(`Chế độ truyền tải: ${adapter.telemetry.effectiveTransport}`);
+      };
+    }
+
+    function renderFilterChipsHtml() {
+      const s = adapter.students;
+      const counts = {
+        all: s.length,
+        online: s.filter(x => x.status === 'online').length,
+        locked: s.filter(x => x.locked).length,
+        hand: s.filter(x => x.handRaised).length,
+        alert: s.filter(x => x.violations.length > 0).length,
+        relay: s.filter(x => x.relayTier === 1).length,
+      };
+      const defs = [
+        ['all', t('filterAll'), counts.all],
+        ['online', t('filterOnline'), counts.online],
+        ['locked', t('filterLocked'), counts.locked],
+        ['hand', t('filterHand'), counts.hand],
+        ['alert', t('filterAlert'), counts.alert],
+        ['relay', t('filterRelay'), counts.relay],
+      ];
+      return defs.map(([key, label, c]) => {
+        const active = state.filter === key;
+        const style = active
+          ? 'background:var(--cg-primary); color:#fff; border-color:transparent;'
+          : key === 'alert' && c > 0
+            ? 'background:var(--cg-danger-soft); color:var(--cg-danger); border-color:transparent;'
+            : 'background:var(--cg-elevated); color:var(--cg-text); border-color:var(--cg-border);';
+        return `<button data-filter="${key}" class="px-2 py-1 rounded-full border text-xs font-medium cursor-pointer transition" style="${style}">${label} <span class="opacity-80 font-mono">${c}</span></button>`;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 7. FOCUS LEFT RAIL & FLOATING ACTION BAR (Option C)
+    // =========================================================================
+    function renderFocusRailAndFloatingBar() {
+      const rail = $('focus-rail');
+      const fab = $('floating-bar');
+      if (state.variant !== 'C') {
+        rail.classList.add('hidden');
+        fab.classList.add('hidden');
+        return;
+      }
+
+      rail.classList.remove('hidden');
+      const exp = state.focusRailExpanded;
+      rail.style.width = exp ? '205px' : '56px';
+      const item = (act, icon, label, danger = false) => `
+        <button data-act="${act}" class="w-full flex items-center ${exp ? 'justify-start px-3' : 'justify-center px-0'} gap-2.5 py-2.5 rounded-lg text-xs font-medium cursor-pointer transition hover:opacity-90"
+          style="color:${danger ? 'var(--cg-danger)' : 'var(--cg-text)'}; background:transparent"
+          onmouseenter="this.style.background='var(--cg-hover)'" onmouseleave="this.style.background='transparent'"
+          title="${label}">
+          <span class="shrink-0">${icon}</span>
+          ${exp ? `<span class="truncate">${label}</span>` : ''}
+        </button>`;
+
+      rail.innerHTML = `
+        <div class="p-2 flex flex-col gap-1">
+          <button id="btn-toggle-rail" class="w-full flex items-center ${exp ? 'justify-between px-3' : 'justify-center'} py-2 rounded-lg text-xs font-semibold cursor-pointer" style="background:var(--cg-elevated)">
+            ${exp ? '<span>Phòng Lab 01</span>' : ''}
+            ${ICON.menu}
+          </button>
+          <div class="h-px my-1" style="background:var(--cg-border)"></div>
+          ${item('lock', ICON.lock, t('lock'))}
+          ${item('unlock', ICON.unlock, t('unlock'))}
+          ${item('blockNet', ICON.globeOff, t('blockNet'))}
+          ${item('blockApp', ICON.shield, t('blockApp'))}
+          <div class="h-px my-1" style="background:var(--cg-border)"></div>
+          ${item('distribute', ICON.sendFile, t('sendFile'))}
+          ${item('collect', ICON.collectFile, t('collectFile'))}
+          ${item('message', ICON.chat, t('message'))}
+        </div>
+        <div class="p-2 flex flex-col gap-1 border-t cg-border">
+          ${item('wol', ICON.zap, t('wol'))}
+          ${item('power', ICON.power, t('power'), true)}
+        </div>
+      `;
+
+      $('btn-toggle-rail').onclick = () => {
+        state.focusRailExpanded = !state.focusRailExpanded;
+        renderFocusRailAndFloatingBar();
+      };
+
+      // Floating Action Bar appears automatically when >= 1 student is selected
+      const n = state.selectedIds.size;
+      if (n > 0) {
+        fab.classList.remove('hidden');
+        fab.innerHTML = `
+          <span class="px-2 py-1 rounded-md text-xs font-bold" style="background:var(--cg-primary-soft); color:var(--cg-primary)">${n} máy</span>
+          <button data-act="lock" class="cg-btn cg-btn-warn !py-1">${ICON.lock}<span>${t('lock')}</span></button>
+          <button data-act="unlock" class="cg-btn !py-1">${ICON.unlock}<span>${t('unlock')}</span></button>
+          <button data-act="blockNet" class="cg-btn !py-1">${ICON.globeOff}<span>${t('blockNet')}</span></button>
+          <button data-act="distribute" class="cg-btn !py-1">${ICON.sendFile}<span>${t('sendFile')}</span></button>
+          <button data-act="collect" class="cg-btn !py-1">${ICON.collectFile}<span>${t('collectFile')}</span></button>
+          <button data-act="message" class="cg-btn !py-1">${ICON.chat}<span>${t('message')}</span></button>
+          <button data-act="power" class="cg-btn cg-btn-danger !py-1">${ICON.power}</button>
+          <button data-act="clearSel" class="cg-btn !py-1 !px-2">✕</button>
+        `;
+      } else {
+        fab.classList.add('hidden');
+      }
+    }
+
+    // =========================================================================
+    // 8. GRID SUB-BAR + 80-THUMBNAIL WALL
+    // =========================================================================
+    function renderGridSubbar() {
+      const sub = $('grid-subbar');
+      const presets = [[4, '4×3'], [6, '6×4'], [8, '8×5'], [10, '10×8']];
+      sub.innerHTML = `
+        <div class="flex flex-wrap items-center gap-2">
+          ${state.variant !== 'C' ? `<div class="flex items-center gap-1 flex-wrap">${renderFilterChipsHtml()}</div>` : ''}
+          <input id="search-input" type="text" value="${state.search}" placeholder="${t('searchPlaceholder')}"
+            class="px-2.5 py-1 rounded-md border text-xs outline-none w-44 sm:w-52"
+            style="background:var(--cg-elevated); border-color:var(--cg-border); color:var(--cg-text)" />
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="cg-muted font-medium">${t('selectedCount')(state.selectedIds.size)}</span>
+          <button data-act="selectAll" class="cg-btn !py-1 !px-2 text-xs">${t('selectAll')}</button>
+          ${state.selectedIds.size > 0 ? `<button data-act="clearSel" class="cg-btn !py-1 !px-2 text-xs">${t('clearSel')}</button>` : ''}
+          <span class="h-4 w-px" style="background:var(--cg-border)"></span>
+          <div class="flex items-center gap-1">
+            ${presets.map(([cols, lbl]) => `
+              <button data-cols="${cols}" class="px-2 py-0.5 rounded text-xs font-mono cursor-pointer border"
+                style="${state.gridCols === cols
+                  ? 'background:var(--cg-primary); color:#fff; border-color:transparent'
+                  : 'background:var(--cg-elevated); color:var(--cg-text); border-color:var(--cg-border)'}">${lbl}</button>
+            `).join('')}
+          </div>
+          <input id="zoom-slider" type="range" min="4" max="10" step="1" value="${state.gridCols}"
+            class="w-16 accent-[var(--cg-primary)] cursor-pointer" title="Thu phóng lưới (4 -> 10 cột)" />
+        </div>
+      `;
+
+      const inp = $('search-input');
+      inp.oninput = (e) => {
+        state.search = e.target.value;
+        renderGrid();
+      };
+      $('zoom-slider').oninput = (e) => {
+        state.gridCols = Number(e.target.value);
+        renderGridSubbar();
+        renderGrid();
+      };
+    }
+
+    function renderGrid() {
+      const grid = $('student-grid');
+      const list = filteredStudents();
+      grid.style.gridTemplateColumns = `repeat(${state.gridCols}, minmax(0, 1fr))`;
+
+      const compact = state.gridCols >= 9;
+      const frag = document.createDocumentFragment();
+
+      list.forEach((s) => {
+        const isSel = state.selectedIds.has(s.machineId);
+        const hasAlert = s.violations.length > 0;
+        const card = document.createElement('div');
+        card.className = `cg-tile ${isSel ? 'selected' : ''} ${hasAlert ? 'alert-ring' : ''}`;
+        card.dataset.id = s.machineId;
+
+        const statusColor = s.status === 'offline' ? '#64748b' : s.locked ? '#f59e0b' : '#10b981';
+
+        const badges = [];
+        if (s.handRaised) badges.push(`<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold text-white" style="background:#eab308">${ICON.hand}${compact ? '' : ' ' + t('handBadge')}</span>`);
+        if (hasAlert) badges.push(`<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold text-white" style="background:var(--cg-danger)">${ICON.alert}${compact ? '' : ' ' + t('alertBadge')}</span>`);
+        if (s.relayTier === 1 && s.status === 'online') badges.push(`<span class="px-1 py-0.5 rounded text-[9.5px] font-mono font-bold text-white" style="background:rgba(14,165,233,0.9)">R1</span>`);
+        if (s.internetBlocked && s.status === 'online') badges.push(`<span class="px-1 py-0.5 rounded text-[9.5px] font-bold text-white" style="background:rgba(220,38,38,0.88)">NET✕</span>`);
+        if (s.appBlocked && s.status === 'online') badges.push(`<span class="px-1 py-0.5 rounded text-[9.5px] font-bold text-white" style="background:rgba(217,119,6,0.9)">APP✕</span>`);
+
+        card.innerHTML = `
+          <div class="relative w-full" style="aspect-ratio:16/9; background:#090d16">
+            <canvas class="thumb-canvas w-full h-full block" width="192" height="108" data-id="${s.machineId}"></canvas>
+            <div class="absolute top-1 left-1 flex flex-wrap gap-1 pointer-events-none">${badges.join('')}</div>
+            ${isSel ? `<div class="absolute top-1 right-1 w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold text-white" style="background:var(--cg-primary)">✓</div>` : ''}
+          </div>
+          <div class="px-2 py-1 flex items-center justify-between gap-1 text-[11.5px]">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="w-2 h-2 rounded-full shrink-0" style="background:${statusColor}"></span>
+              <span class="font-bold font-mono shrink-0">${s.computerName}</span>
+              ${!compact ? `<span class="cg-muted truncate">${s.studentName}</span>` : ''}
+            </div>
+            ${!compact && s.status === 'online' ? `<span class="font-mono text-[10px] cg-muted shrink-0">${s.cpuPct}%</span>` : ''}
+          </div>
+        `;
+
+        card.addEventListener('click', (e) => {
+          e.stopPropagation();
+          handleTileClick(s.machineId, e, list);
+        });
+        card.addEventListener('dblclick', (e) => {
+          e.stopPropagation();
+          if (s.status === 'online') openRemoteControlModal(s.machineId);
+        });
+
+        frag.appendChild(card);
+      });
+
+      grid.innerHTML = '';
+      grid.appendChild(frag);
+      paintAllCanvases();
+    }
+
+    function paintAllCanvases() {
+      const bcast = adapter.telemetry.broadcastActive;
+      document.querySelectorAll('canvas.thumb-canvas').forEach(cv => {
+        const s = adapter.students.find(x => x.machineId === cv.dataset.id);
+        if (s) drawStudentScreen(cv, s, bcast, adapter.tickCount, false);
+      });
+      const detailCv = $('detail-preview-canvas');
+      if (detailCv && state.inspectedId) {
+        const s = adapter.students.find(x => x.machineId === state.inspectedId);
+        if (s) drawStudentScreen(detailCv, s, bcast, adapter.tickCount, true);
+      }
+      const remoteCv = $('remote-control-canvas');
+      if (remoteCv && state.remoteTargetId) {
+        const s = adapter.students.find(x => x.machineId === state.remoteTargetId);
+        if (s) drawStudentScreen(remoteCv, s, false, adapter.tickCount, true);
+      }
+    }
+
+    function handleTileClick(id, e, visibleList) {
+      if (e.shiftKey && state.lastClickedId) {
+        const idxA = visibleList.findIndex(x => x.machineId === state.lastClickedId);
+        const idxB = visibleList.findIndex(x => x.machineId === id);
+        if (idxA !== -1 && idxB !== -1) {
+          const [start, end] = idxA < idxB ? [idxA, idxB] : [idxB, idxA];
+          for (let i = start; i <= end; i++) state.selectedIds.add(visibleList[i].machineId);
+        }
+      } else if (e.ctrlKey || e.metaKey) {
+        if (state.selectedIds.has(id)) state.selectedIds.delete(id);
+        else state.selectedIds.add(id);
+      } else {
+        state.selectedIds.clear();
+        state.selectedIds.add(id);
+      }
+      state.lastClickedId = id;
+      state.inspectedId = id;
+      renderAll();
+    }
+
+    // =========================================================================
+    // 9. RIGHT CONTEXT DETAIL DRAWER
+    // =========================================================================
+    function renderDetailDrawer() {
+      const drawer = $('detail-drawer');
+      const s = adapter.students.find(x => x.machineId === state.inspectedId);
+      if (!s) {
+        drawer.classList.add('hidden');
+        return;
+      }
+      drawer.classList.remove('hidden');
+
+      const online = s.status === 'online';
+      drawer.innerHTML = `
+        <div class="p-3 border-b cg-border flex items-center justify-between">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${online ? 'var(--cg-success)' : '#64748b'}"></span>
+            <div class="min-w-0">
+              <div class="font-bold text-sm truncate">${s.computerName} — ${s.studentName}</div>
+              <div class="text-[11px] cg-muted font-mono">${s.ip} • ${s.mac}</div>
+            </div>
+          </div>
+          <button id="btn-close-drawer" class="cg-btn !py-1 !px-2 text-xs">✕</button>
+        </div>
+
+        <div class="p-3 space-y-3">
+          <!-- Large Live Preview -->
+          <div class="rounded-lg overflow-hidden border cg-border relative" style="aspect-ratio:16/9; background:#090d16">
+            <canvas id="detail-preview-canvas" width="384" height="216" class="w-full h-full block"></canvas>
+          </div>
+
+          <!-- Primary 1-to-1 Remote Control CTA -->
+          <button id="btn-open-remote" class="w-full cg-btn cg-btn-primary !py-2.5 text-sm" ${!online ? 'disabled style="opacity:0.45; cursor:not-allowed"' : ''}>
+            ${ICON.monitor}<span>${t('remoteCtrl')}</span>
+          </button>
+
+          <!-- Quick single-machine actions -->
+          <div>
+            <div class="text-[11px] font-semibold cg-muted mb-1.5">${t('quickStudentActions')}</div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button data-one-act="toggleLock" class="cg-btn ${s.locked ? 'cg-btn-warn-solid' : ''}">${s.locked ? ICON.unlock : ICON.lock}<span>${s.locked ? t('unlock') : t('lock')}</span></button>
+              <button data-one-act="toggleNet" class="cg-btn ${s.internetBlocked ? 'cg-btn-danger' : ''}">${ICON.globeOff}<span>${t('blockNet')}</span></button>
+              <button data-one-act="toggleApp" class="cg-btn ${s.appBlocked ? 'cg-btn-warn' : ''}">${ICON.shield}<span>${t('blockApp')}</span></button>
+              <button data-one-act="msgOne" class="cg-btn">${ICON.chat}<span>${t('message')}</span></button>
+              ${s.handRaised ? `<button data-one-act="lowerHand" class="col-span-2 cg-btn cg-btn-success">${ICON.hand}<span>${t('lowerHand')}</span></button>` : ''}
+              ${!online ? `<button data-one-act="wolOne" class="col-span-2 cg-btn cg-btn-primary">${ICON.zap}<span>${t('wol')}</span></button>` : ''}
+            </div>
+          </div>
+
+          <!-- Machine & Ultra-Light Student Agent Specs -->
+          <div class="rounded-lg border cg-border p-2.5 cg-elevated space-y-1.5 text-xs">
+            <div class="font-semibold mb-1">${t('specsTitle')}</div>
+            <div class="flex justify-between"><span class="cg-muted">NIC LAN</span><span class="font-mono font-semibold">${s.nicSpeedMbps} Mbps • Relay Tier ${s.relayTier}</span></div>
+            <div class="flex justify-between"><span class="cg-muted">CPU / RAM</span><span class="font-mono">${online ? `${s.cpuPct}% • ${(s.ramUsedMb/1024).toFixed(1)}/${(s.ramTotalMb/1024).toFixed(0)} GB` : t('offlineText')}</span></div>
+            <div class="flex justify-between"><span class="cg-muted">ClassGrid Agent</span><span class="font-mono font-semibold" style="color:var(--cg-success)">${online ? `${s.agentRamMb} MB RAM • 0.3% CPU` : '—'}</span></div>
+            <div class="flex justify-between"><span class="cg-muted">Transport Crypto</span><span class="font-mono">Noise_XXpsk3 + AEAD</span></div>
+          </div>
+
+          <!-- Blocked Apps / Web Violations Log -->
+          <div class="rounded-lg border cg-border p-2.5 cg-elevated text-xs">
+            <div class="font-semibold mb-2 flex items-center justify-between">
+              <span>${t('logsTitle')}</span>
+              <span class="font-mono px-1.5 py-0.5 rounded text-[10px]" style="background:${s.violations.length ? 'var(--cg-danger-soft)' : 'var(--cg-success-soft)'}; color:${s.violations.length ? 'var(--cg-danger)' : 'var(--cg-success)'}">${s.violations.length}</span>
+            </div>
+            ${s.violations.length === 0
+              ? `<div class="cg-muted py-1">${t('noViolations')}</div>`
+              : `<div class="space-y-1.5">${s.violations.map(v => `
+                  <div class="p-2 rounded border" style="background:var(--cg-danger-soft); border-color:var(--cg-danger)">
+                    <div class="flex items-center justify-between font-mono text-[10.5px] mb-0.5" style="color:var(--cg-danger)">
+                      <span class="font-bold">${v.detector}</span><span>${v.ts}</span>
+                    </div>
+                    <div class="font-medium">${v.detail}</div>
+                  </div>`).join('')}</div>`}
+          </div>
+        </div>
+      `;
+
+      $('btn-close-drawer').onclick = () => { state.inspectedId = null; renderDetailDrawer(); };
+      const remoteBtn = $('btn-open-remote');
+      if (remoteBtn && online) remoteBtn.onclick = () => openRemoteControlModal(s.machineId);
+
+      drawer.querySelectorAll('[data-one-act]').forEach(btn => {
+        btn.onclick = () => {
+          const act = btn.dataset.oneAct;
+          if (act === 'toggleLock') { adapter.setLock([s.machineId], !s.locked); showToast(`${s.computerName}: ${!s.locked ? 'Đã mở khóa' : 'Đã khóa màn hình'}`, 'warn'); }
+          if (act === 'toggleNet') { adapter.setInternetBlock([s.machineId], !s.internetBlocked); showToast(`${s.computerName}: Cập nhật WFP chặn Internet`); }
+          if (act === 'toggleApp') { adapter.setAppBlock([s.machineId], !s.appBlocked); showToast(`${s.computerName}: Cập nhật ETW chặn ứng dụng`); }
+          if (act === 'lowerHand') { adapter.clearHand(s.machineId); showToast(`Đã hạ tay phát biểu của ${s.computerName}`, 'success'); }
+          if (act === 'wolOne') { adapter.wakeOnLan([s.machineId]); showToast(`Đã gửi Magic Packet WoL tới ${s.computerName} (${s.mac})`, 'success'); }
+          if (act === 'msgOne') openMessageModal([s.machineId]);
+        };
+      });
+
+      paintAllCanvases();
+    }
+
+    // =========================================================================
+    // 10. BOTTOM STATUS BAR (Always visible across all 3 variants)
+    // =========================================================================
+    function renderStatusBar() {
+      const tel = adapter.telemetry;
+      $('status-bar').innerHTML = `
+        <div class="flex flex-wrap items-center gap-4">
+          <div class="flex items-center gap-1.5 font-semibold">
+            <span class="w-2 h-2 rounded-full" style="background:var(--cg-success)"></span>
+            <span>${t('onlineLabel')}: <span class="font-mono">${tel.onlineCount}/${tel.totalCount}</span></span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="cg-muted">${t('transportLabel')}:</span>
+            <span class="font-semibold font-mono" style="color:var(--cg-primary)">${tel.effectiveTransport}</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="cg-muted">${t('nicLabel')}:</span>
+            <span class="font-mono font-semibold tabular-nums">${tel.nicMbps.toFixed(1)} Mbps</span>
+          </div>
+          ${tel.broadcastActive ? `<span class="px-2 py-0.5 rounded font-bold text-white live-dot" style="background:var(--cg-danger)">● ĐANG TRÌNH CHIẾU M${tel.broadcastMonitor} → ${tel.onlineCount} MÁY</span>` : ''}
+          ${tel.examMode ? `<span class="px-2 py-0.5 rounded font-bold text-white" style="background:var(--cg-warn)">CHẾ ĐỘ THI CỬ ĐANG BẬT</span>` : ''}
+        </div>
+        <div class="flex items-center gap-3">
+          <span class="hidden sm:inline cg-muted">${tel.licenseOrg}</span>
+          <span class="px-2 py-0.5 rounded font-mono font-semibold" style="background:var(--cg-success-soft); color:var(--cg-success)">
+            ${t('licenseLabel')}: ${tel.onlineCount}/${tel.licenseMaxSeats} • Ed25519 Offline
+          </span>
+        </div>
+      `;
+    }
+
+    function renderTransferBanner() {
+      const tr = adapter.telemetry.activeTransfer;
+      const banner = $('transfer-banner');
+      if (!tr) {
+        banner.classList.add('hidden');
+        return;
+      }
+      banner.classList.remove('hidden');
+      $('transfer-title').textContent = tr.title;
+      $('transfer-detail').textContent = tr.detail;
+      $('transfer-bar').style.width = `${tr.pct}%`;
+      $('transfer-pct').textContent = `${tr.done}/${tr.total} (${tr.pct}%)`;
+    }
+
+    // =========================================================================
+    // 11. MODALS (File Distribute/Collect, Power Confirm, Message, 1-to-1 Remote)
+    // =========================================================================
+    function openModal(html, maxWidth = 'max-w-lg') {
+      const box = $('modal-box');
+      box.className = `cg-surface border rounded-xl w-full ${maxWidth} overflow-hidden`;
+      box.innerHTML = html;
+      $('modal-backdrop').classList.remove('hidden');
+    }
+
+    function closeModal() {
+      $('modal-backdrop').classList.add('hidden');
+      state.remoteTargetId = null;
+    }
+
+    function openDistributeModal() {
+      const ids = selectedArray();
+      const scope = ids.length > 0 ? `${ids.length} máy đang chọn` : `Toàn lớp (${adapter.telemetry.onlineCount} máy Online)`;
+      openModal(`
+        <div class="px-4 py-3 border-b cg-border flex items-center justify-between font-bold text-sm">
+          <span>${t('sendFile')} — Đẩy file P2P Cây Relay K=4</span>
+          <button id="m-close" class="cg-btn !py-0.5 !px-2">✕</button>
+        </div>
+        <div class="p-4 space-y-3 text-xs">
+          <div class="p-2.5 rounded-lg cg-elevated border cg-border">Phạm vi nhận: <strong>${scope}</strong> • Mã hóa <code>Noise_XXpsk3</code> • Tự kiểm tra SHA-256</div>
+          <div>
+            <label class="block font-semibold mb-1">Tệp tin cần phát xuống máy học sinh</label>
+            <input id="m-file" type="text" value="DeThi_GiuaKy_TinHoc11.zip (42 MB)" class="w-full px-3 py-2 rounded-lg border" style="background:var(--cg-elevated); border-color:var(--cg-border); color:var(--cg-text)" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Thư mục đích trên máy học sinh</label>
+            <input id="m-dest" type="text" value="Desktop\\BaiTap_HomNay" class="w-full px-3 py-2 rounded-lg border" style="background:var(--cg-elevated); border-color:var(--cg-border); color:var(--cg-text)" />
+          </div>
+        </div>
+        <div class="px-4 py-3 border-t cg-border flex justify-end gap-2">
+          <button id="m-cancel" class="cg-btn">${t('cancel')}</button>
+          <button id="m-ok" class="cg-btn cg-btn-success">${ICON.sendFile}<span>Bắt đầu gửi P2P</span></button>
+        </div>
+      `);
+      $('m-close').onclick = $('m-cancel').onclick = closeModal;
+      $('m-ok').onclick = () => {
+        const f = $('m-file').value.trim() || 'TaiLieu.zip';
+        const d = $('m-dest').value.trim() || 'Desktop';
+        adapter.startTransfer('distribute', `Gửi "${f}" → ${d}`, 'Cây P2P K=4 (3 tầng) • Noise_XXpsk3 • SHA-256', ids);
+        closeModal();
+        showToast(`Đang đẩy "${f}" qua Cây P2P K=4`, 'success');
+      };
+    }
+
+    function openCollectModal() {
+      const ids = selectedArray();
+      const scope = ids.length > 0 ? `${ids.length} máy đang chọn` : `Toàn lớp (${adapter.telemetry.onlineCount} máy Online)`;
+      openModal(`
+        <div class="px-4 py-3 border-b cg-border flex items-center justify-between font-bold text-sm">
+          <span>${t('collectFile')} — Tự phân loại theo Tên máy</span>
+          <button id="m-close" class="cg-btn !py-0.5 !px-2">✕</button>
+        </div>
+        <div class="p-4 space-y-3 text-xs">
+          <div class="p-2.5 rounded-lg cg-elevated border cg-border">Thu bài từ: <strong>${scope}</strong> • Giới hạn tối đa <strong>4 luồng ghi đĩa song song</strong> (chống nghẽn SSD/RAM).</div>
+          <div>
+            <label class="block font-semibold mb-1">Tên ca thi / Thư mục lưu trên máy Giáo viên</label>
+            <input id="m-sess" type="text" value="2026-12-30_KiemTra15Phut_11A1" class="w-full px-3 py-2 rounded-lg border" style="background:var(--cg-elevated); border-color:var(--cg-border); color:var(--cg-text)" />
+          </div>
+          <div>
+            <label class="block font-semibold mb-1">Định dạng bài nộp cho phép</label>
+            <input id="m-ext" type="text" value=".cpp, .py, .docx, .zip" class="w-full px-3 py-2 rounded-lg border" style="background:var(--cg-elevated); border-color:var(--cg-border); color:var(--cg-text)" />
+          </div>
+        </div>
+        <div class="px-4 py-3 border-t cg-border flex justify-end gap-2">
+          <button id="m-cancel" class="cg-btn">${t('cancel')}</button>
+          <button id="m-ok" class="cg-btn cg-btn-primary">${ICON.collectFile}<span>Bắt đầu thu bài</span></button>
+        </div>
+      `);
+      $('m-close').onclick = $('m-cancel').onclick = closeModal;
+      $('m-ok').onclick = () => {
+        const s = $('m-sess').value.trim() || 'ThuBai';
+        adapter.startTransfer('collect', `Thu bài → Submissions\\${s}`, 'Giới hạn 4 luồng đồng thời • Kiểm tra SHA-256 • Tự phân theo TenMay_TenHS', ids);
+        closeModal();
+        showToast(`Đang thu bài vào thư mục ${s}`, 'success');
+      };
+    }
+
+    function openPowerConfirmModal() {
+      const ids = selectedArray();
+      const targetCount = ids.length > 0
+        ? adapter.students.filter(s => s.status === 'online' && ids.includes(s.machineId)).length
+        : adapter.telemetry.onlineCount;
+      openModal(`
+        <div class="px-4 py-3 border-b flex items-center justify-between font-bold text-sm text-white" style="background:var(--cg-danger)">
+          <span class="flex items-center gap-2">${ICON.power} ${t('confirmPowerTitle')}</span>
+          <button id="m-close" class="px-2 py-0.5 rounded bg-black/20 text-white cursor-pointer">✕</button>
+        </div>
+        <div class="p-4 space-y-3 text-xs">
+          <p class="leading-relaxed">${t('confirmPowerWarn')}</p>
+          <div class="p-3 rounded-lg border font-semibold" style="background:var(--cg-danger-soft); border-color:var(--cg-danger); color:var(--cg-danger)">
+            Phạm vi tác động: ${targetCount} máy học sinh đang trực tuyến (${ids.length > 0 ? 'nhóm đang chọn' : 'TOÀN BỘ PHÒNG MÁY'}).
+          </div>
+          <div class="flex gap-2">
+            <label class="flex-1 p-2.5 rounded-lg border cg-border cg-elevated flex items-center gap-2 cursor-pointer">
+              <input type="radio" name="pwr" value="restart" checked /> <span>Khởi động lại (Restart)</span>
+            </label>
+            <label class="flex-1 p-2.5 rounded-lg border cg-border cg-elevated flex items-center gap-2 cursor-pointer">
+              <input type="radio" name="pwr" value="shutdown" /> <span>Tắt nguồn (Shutdown)</span>
+            </label>
+          </div>
+        </div>
+        <div class="px-4 py-3 border-t cg-border flex justify-end gap-2">
+          <button id="m-cancel" class="cg-btn">${t('cancel')}</button>
+          <button id="m-ok" class="cg-btn cg-btn-danger-solid">${t('execute')}</button>
+        </div>
+      `);
+      $('m-close').onclick = $('m-cancel').onclick = closeModal;
+      $('m-ok').onclick = () => {
+        const mode = document.querySelector('input[name="pwr"]:checked').value;
+        const n = adapter.powerAction(ids, mode);
+        closeModal();
+        showToast(mode === 'shutdown' ? `Đã gửi lệnh tắt nguồn ${n} máy học sinh` : `Đã gửi lệnh khởi động lại ${n} máy`, 'danger');
+      };
+    }
+
+    function openMessageModal(overrideIds = null) {
+      const ids = overrideIds || selectedArray();
+      const scope = ids.length > 0 ? `${ids.length} máy` : `Toàn lớp (${adapter.telemetry.onlineCount} máy)`;
+      openModal(`
+        <div class="px-4 py-3 border-b cg-border flex items-center justify-between font-bold text-sm">
+          <span>${t('message')} → ${scope}</span>
+          <button id="m-close" class="cg-btn !py-0.5 !px-2">✕</button>
+        </div>
+        <div class="p-4 space-y-3 text-xs">
+          <textarea id="m-text" rows="3" class="w-full p-2.5 rounded-lg border outline-none" style="background:var(--cg-elevated); border-color:var(--cg-border); color:var(--cg-text)">Các em lưu bài làm vào Desktop\\BaiTap_HomNay trước khi hết giờ 5 phút nhé!</textarea>
+        </div>
+        <div class="px-4 py-3 border-t cg-border flex justify-end gap-2">
+          <button id="m-cancel" class="cg-btn">${t('cancel')}</button>
+          <button id="m-ok" class="cg-btn cg-btn-primary">${ICON.chat}<span>Gửi ngay</span></button>
+        </div>
+      `);
+      $('m-close').onclick = $('m-cancel').onclick = closeModal;
+      $('m-ok').onclick = () => {
+        closeModal();
+        showToast(`Đã gửi thông báo tới ${scope}`, 'success');
+      };
+    }
+
+    function openRemoteControlModal(machineId) {
+      const s = adapter.students.find(x => x.machineId === machineId);
+      if (!s) return;
+      state.remoteTargetId = machineId;
+      openModal(`
+        <div class="px-4 py-2.5 border-b cg-border flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-2 font-bold text-sm">
+            <span class="w-2.5 h-2.5 rounded-full live-dot" style="background:var(--cg-success)"></span>
+            <span>Điều khiển 1-to-1: ${s.computerName} (${s.studentName})</span>
+            <span class="font-mono text-[11px] cg-muted">${s.ip} • 60 FPS DXGI</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="rc-cad" class="cg-btn cg-btn-warn !py-1">Ctrl+Alt+Del (SAS)</button>
+            <button id="rc-lock" class="cg-btn !py-1">${ICON.lock}<span>Khóa chuột/phím HS</span></button>
+            <button id="rc-shot" class="cg-btn !py-1">Chụp màn hình</button>
+            <button id="m-close" class="cg-btn cg-btn-danger !py-1 !px-2.5">Đóng</button>
+          </div>
+        </div>
+        <div class="p-3" style="background:#050811">
+          <div class="relative rounded-lg overflow-hidden border cg-border mx-auto" style="aspect-ratio:16/9">
+            <canvas id="remote-control-canvas" width="768" height="432" class="w-full h-full block cursor-crosshair"></canvas>
+            <div id="rc-coords" class="absolute bottom-2 left-2 px-2 py-1 rounded text-[11px] font-mono text-white" style="background:rgba(2,6,23,0.78)">
+              SendInput VirtualDesk: x=0.500, y=0.500 (PerMonitorV2)
+            </div>
+          </div>
+        </div>
+      `, 'max-w-4xl');
+
+      $('m-close').onclick = closeModal;
+      $('rc-cad').onclick = () => showToast(`Đã gửi SendSAS(FALSE) Ctrl+Alt+Del tới ${s.computerName}`, 'warn');
+      $('rc-lock').onclick = () => showToast(`Đã khóa chuột/bàn phím học sinh tại ${s.computerName} trong phiên điều khiển`, 'warn');
+      $('rc-shot').onclick = () => showToast(`Đã lưu ảnh chụp màn hình ${s.computerName}_capture.png`, 'success');
+
+      const cv = $('remote-control-canvas');
+      cv.onmousemove = (e) => {
+        const r = cv.getBoundingClientRect();
+        const xn = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+        const yn = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+        $('rc-coords').textContent = `SendInput VirtualDesk: x_norm=${xn.toFixed(3)}, y_norm=${yn.toFixed(3)} • Latency: 14ms`;
+      };
+      cv.onclick = () => showToast(`SendInput Click → ${s.computerName}`, 'info');
+      paintAllCanvases();
+    }
+
+    // =========================================================================
+    // 12. ACTION DISPATCHER + RUBBERBAND DRAG SELECT + KEYBOARD SHORTCUTS
+    // =========================================================================
+    function handleAction(act) {
+      const ids = selectedArray();
+      const scopeTxt = ids.length > 0 ? `${ids.length} máy` : 'toàn lớp';
+      switch (act) {
+        case 'broadcast': {
+          const next = !adapter.telemetry.broadcastActive;
+          adapter.setBroadcast(next, adapter.telemetry.broadcastMonitor, adapter.telemetry.broadcastMode);
+          showToast(next ? `Đang trình chiếu 1→${adapter.telemetry.onlineCount} (${adapter.telemetry.effectiveTransport})` : 'Đã dừng trình chiếu màn hình', next ? 'success' : 'info');
+          break;
+        }
+        case 'lock':
+          adapter.setLock(ids, true);
+          showToast(`Đã khóa màn hình ${scopeTxt} (Isolated LockDesktop + Fail-Safe)`, 'warn');
+          break;
+        case 'unlock':
+          adapter.setLock(ids, false);
+          showToast(`Đã mở khóa màn hình ${scopeTxt}`, 'success');
+          break;
+        case 'blockNet': {
+          const targets = adapter.students.filter(s => s.status === 'online' && (ids.length === 0 || ids.includes(s.machineId)));
+          const shouldBlock = targets.some(s => !s.internetBlocked);
+          adapter.setInternetBlock(ids, shouldBlock);
+          showToast(shouldBlock ? `Đã bật WFP Chặn Internet cho ${scopeTxt} (Giữ nguyên LAN)` : `Đã mở lại Internet cho ${scopeTxt}`, shouldBlock ? 'warn' : 'success');
+          break;
+        }
+        case 'blockApp': {
+          const targets = adapter.students.filter(s => s.status === 'online' && (ids.length === 0 || ids.includes(s.machineId)));
+          const shouldBlock = targets.some(s => !s.appBlocked);
+          adapter.setAppBlock(ids, shouldBlock);
+          showToast(shouldBlock ? `Đã bật ETW Chặn ứng dụng cho ${scopeTxt}` : `Đã tắt chặn ứng dụng cho ${scopeTxt}`, shouldBlock ? 'warn' : 'success');
+          break;
+        }
+        case 'exam': {
+          const next = !adapter.telemetry.examMode;
+          adapter.setExamMode(next);
+          showToast(next ? 'CHẾ ĐỘ THI CỬ ĐÃ BẬT: Chặn Internet + Whitelist ứng dụng + Chặn USB!' : 'Đã tắt Chế độ Thi cử', next ? 'danger' : 'success');
+          break;
+        }
+        case 'distribute':
+          openDistributeModal();
+          break;
+        case 'collect':
+          openCollectModal();
+          break;
+        case 'wol': {
+          const woken = adapter.wakeOnLan(ids);
+          showToast(woken > 0 ? `Đã gửi Magic Packet WoL bật thành công ${woken} máy đang tắt!` : 'Tất cả máy trong phạm vi đều đã Online', 'success');
+          break;
+        }
+        case 'power':
+          openPowerConfirmModal();
+          break;
+        case 'message':
+          openMessageModal();
+          break;
+        case 'remoteSelected': {
+          const first = ids[0] || state.inspectedId;
+          if (first) openRemoteControlModal(first);
+          else showToast('Hãy click chọn 1 máy học sinh trước khi điều khiển từ xa', 'warn');
+          break;
+        }
+        case 'selectAll':
+          filteredStudents().forEach(s => state.selectedIds.add(s.machineId));
+          renderAll();
+          break;
+        case 'clearSel':
+          state.selectedIds.clear();
+          renderAll();
+          break;
+      }
+    }
+
+    // Event delegation for buttons, filter chips, density presets
+    document.addEventListener('click', (e) => {
+      const actBtn = e.target.closest('[data-act]');
+      if (actBtn) { handleAction(actBtn.dataset.act); return; }
+
+      const fBtn = e.target.closest('[data-filter]');
+      if (fBtn) { state.filter = fBtn.dataset.filter; renderAll(); return; }
+
+      const cBtn = e.target.closest('[data-cols]');
+      if (cBtn) { state.gridCols = Number(cBtn.dataset.cols); renderGridSubbar(); renderGrid(); return; }
+
+      const vBtn = e.target.closest('.variant-tab');
+      if (vBtn) {
+        state.variant = vBtn.dataset.variant;
+        // Apply signature default theme per variant (user can still toggle Light/Dark anytime!)
+        if (state.variant === 'A') state.theme = 'dark';
+        if (state.variant === 'B') state.theme = 'light';
+        renderAll();
+        return;
+      }
+    });
+
+    // Showcase Theme & Language Toggles
+    $('btn-theme').onclick = () => {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      renderAll();
+    };
+    $('btn-lang').onclick = () => {
+      state.lang = state.lang === 'vi' ? 'en' : 'vi';
+      renderAll();
+    };
+    $('transfer-close').onclick = () => adapter.dismissTransfer();
+    $('modal-backdrop').onclick = (e) => { if (e.target === $('modal-backdrop')) closeModal(); };
+
+    // Rubberband Drag-Select across Thumbnail Grid
+    let dragStart = null;
+    const gridScroll = $('grid-scroll');
+    const marquee = $('marquee');
+
+    gridScroll.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || e.target.closest('.cg-tile')) return;
+      dragStart = { x: e.clientX, y: e.clientY };
+      if (!e.ctrlKey && !e.metaKey) state.selectedIds.clear();
+      marquee.style.display = 'block';
+      marquee.style.left = `${e.clientX}px`;
+      marquee.style.top = `${e.clientY}px`;
+      marquee.style.width = '0px';
+      marquee.style.height = '0px';
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!dragStart) return;
+      const x1 = Math.min(dragStart.x, e.clientX);
+      const y1 = Math.min(dragStart.y, e.clientY);
+      const x2 = Math.max(dragStart.x, e.clientX);
+      const y2 = Math.max(dragStart.y, e.clientY);
+      marquee.style.left = `${x1}px`;
+      marquee.style.top = `${y1}px`;
+      marquee.style.width = `${x2 - x1}px`;
+      marquee.style.height = `${y2 - y1}px`;
+
+      document.querySelectorAll('.cg-tile').forEach(tile => {
+        const r = tile.getBoundingClientRect();
+        const hit = !(r.right < x1 || r.left > x2 || r.bottom < y1 || r.top > y2);
+        if (hit) state.selectedIds.add(tile.dataset.id);
+      });
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (!dragStart) return;
+      dragStart = null;
+      marquee.style.display = 'none';
+      renderAll();
+    });
+
+    // Keyboard Shortcuts (Especially useful in Focus Classroom & live teaching)
+    window.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        handleAction('selectAll');
+      } else if (e.key === 'Escape') {
+        closeModal();
+        handleAction('clearSel');
+      } else if (e.key.toLowerCase() === 'b') {
+        handleAction('broadcast');
+      } else if (e.key.toLowerCase() === 'l') {
+        handleAction('lock');
+      } else if (e.key.toLowerCase() === 'e') {
+        handleAction('exam');
+      }
+    });
+
+    // =========================================================================
+    // 13. MASTER RENDER & LIVE SIMULATION TICK
+    // =========================================================================
+    function renderShowcaseBar() {
+      $('app-root').setAttribute('data-theme', state.theme);
+      document.querySelectorAll('.variant-tab').forEach(btn => {
+        const active = btn.dataset.variant === state.variant;
+        btn.style.background = active ? 'var(--cg-primary)' : 'var(--cg-elevated)';
+        btn.style.color = active ? '#ffffff' : 'var(--cg-text)';
+        btn.style.border = active ? '1px solid transparent' : '1px solid var(--cg-border)';
+      });
+      $('btn-theme').textContent = state.theme === 'dark' ? '🌙 Dark' : '☀️ Light';
+      $('btn-lang').textContent = state.lang.toUpperCase();
+    }
+
+    function renderAll() {
+      renderShowcaseBar();
+      renderLayoutHeader();
+      renderTransferBanner();
+      renderFocusRailAndFloatingBar();
+      renderGridSubbar();
+      renderGrid();
+      renderDetailDrawer();
+      renderStatusBar();
+    }
+
+    adapter.subscribe((_students, _tel, structureChanged) => {
+      renderLayoutHeader();
+      renderTransferBanner();
+      renderFocusRailAndFloatingBar();
+      renderStatusBar();
+      if (structureChanged) {
+        renderGridSubbar();
+        renderGrid();
+      } else {
+        paintAllCanvases();
+      }
+      renderDetailDrawer();
+    });
+
+    renderAll();
+    setInterval(() => adapter.simulateLiveTick(), 1500);
+  })();
+  </script>
+</body>
+</html>

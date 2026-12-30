@@ -7,6 +7,7 @@ edition.workspace = true
 classgrid-proto.workspace = true
 classgrid-net.workspace = true
 classgrid-license.workspace = true
+classgrid-classroom.workspace = true
 ed25519-dalek.workspace = true
 tokio.workspace = true
 tracing.workspace = true

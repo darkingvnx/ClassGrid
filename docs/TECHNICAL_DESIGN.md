@@ -541,3 +541,29 @@ Phần mềm quản lý phòng máy có nhiều hành vi trùng khớp với RAT
 > 2. **Deep-Dive Phần 2:** Thiết kế chi tiết Wire Protocol cho **UDP Multicast + Reed-Solomon FEC + Hierarchical Relay Tree** & Prototype trình chiếu 1-to-80 kèm `load-simulator`.
 > 3. **Deep-Dive Phần 3:** Mã nguồn chuẩn Win32 cho **ETW App Blocker**, **WFP Dynamic Internet Blocker**, hoặc **Secure LockDesktop**.
 > 4. **Deep-Dive Phần 4:** Thiết kế hoàn chỉnh hệ thống **Ed25519 Offline Licensing + WiX MSI Uninstall Password**.
+
+---
+
+## Phụ lục Bổ sung Kỹ thuật (Nhóm 1 → Nhóm 4: `F1` – `F15`)
+
+Các tính năng thương mại bổ sung đã được thiết kế và tích hợp trực tiếp vào lõi Rust Workspace (`classgrid-proto`, `classgrid-net`, `classgrid-media`, `classgrid-sys`, `classgrid-license`, `classgrid-classroom`):
+
+- **Nhóm 1 — Trình chiếu & Tương tác Màn hình Nâng cao (`F1`–`F4`):**
+  - `F1` **Student Exhibit (`exhibit_relay.rs`):** Máy HS X đẩy 1 luồng H.264/FEC đã đóng gói AEAD về Máy Giáo Viên → Giáo viên kiểm duyệt và tái phát xuống 79 máy còn lại (tự loại trừ echo loop, có công tắc cắt sóng tức thì `< 1ms`).
+  - `F2` **Audio Broadcast & Mute All (`audio.rs`):** Trộn PCM Stereo (WASAPI Loopback + Mic), Jitter Buffer 40ms sắp theo `capture_ts_us`, ghép chung luồng UDP (`FrameKind::AudioOpus`), kèm `IAudioEndpointVolume::SetMute` tắt loa toàn phòng.
+  - `F3` **Windowed/PiP Broadcast & Screen Annotation (`annotation.rs`):** Chế độ xem cửa sổ thu nhỏ để học sinh vừa nhìn vừa thực hành + lớp nét vẽ chuẩn hóa `[0..1]` bất biến theo DPI.
+  - `F4` **Zero-CPU-Reencode Lecture Recorder (`recorder.rs`):** Ghi thẳng gói H.264 + Opus vào container `.cgrec` (0% CPU encode thêm) kèm trình trích xuất `.h264`.
+- **Nhóm 2 — Nghiệp vụ Giảng dạy & Tương tác (`F5`–`F9`, crate `classgrid-classroom`):**
+  - `F5` **Attendance Register:** Điểm danh đầu giờ, tự gắn tên lên Thumbnail/Thu bài, xuất CSV UTF-8 BOM chuẩn tiếng Việt Excel.
+  - `F6` **Student Groups & Chia đề Chẵn/Lẻ:** `split_even_odd_exam_groups` chia tự động Đề A (máy lẻ) / Đề B (máy chẵn).
+  - `F7` **Help Queue & 2-Way Chat:** Hàng đợi giơ tay FIFO + chat 1-1/cả lớp.
+  - `F8` **Custom Room Map:** Lưu/đọc sơ đồ dãy bàn thực tế có lối đi dạng JSON.
+  - `F9` **Quick Poll:** Trắc nghiệm nhanh chống bình chọn trùng lặp theo `machine_id`.
+- **Nhóm 3 — Kiểm soát Thi cử & Giám sát Sâu (`F10`–`F12`, crate `classgrid-sys`):**
+  - `F10` **USB Mass Storage Block & Clipboard Wipe (`exam_controls.rs`):** Khóa `USBSTOR` (`Start=4`) giữ nguyên chuột/phím HID + `EmptyClipboard()`.
+  - `F11` **Active Window Tracker (`window_tracker.rs`):** `GetForegroundWindow` + `GetWindowTextW` chỉ gửi sự kiện khi đổi cửa sổ + cảnh báo rời khỏi phần mềm thi.
+  - `F12` **Remote Launch All (`launcher.rs`):** Xác thực chống command injection trước khi mở đồng loạt URL/App bằng `ShellExecuteW`.
+- **Nhóm 4 — Vận hành Thương mại (`F13`–`F15`):**
+  - `F13` **Multi-Room `ClassroomID` & Jittered Exponential Backoff (`reconnect.rs`):** Cách ly nhiều phòng Lab trên cùng LAN + tự kết nối lại mượt khi đổi laptop giáo viên.
+  - `F14` **Ed25519-Signed Offline LAN Auto-Updater (`updater.rs`):** Xác thực chữ ký nhà sản xuất Ed25519 + SHA-256 trước khi tự nâng cấp qua P2P K=4.
+  - `F15` **LAN Diagnostic & Hardware Inventory (`inventory.rs`):** Phát hiện ổ cứng `< 5 GB`, dây mạng rớt gói `> 2%`, gợi ý chế độ Broadcast và xuất CSV kiểm kê.
