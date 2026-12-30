@@ -45,6 +45,7 @@ struct ServiceRuntimeConfig {
     classroom_passphrase: String,
     receive_dir: PathBuf,
     journal_path: PathBuf,
+    #[cfg_attr(not(windows), allow(dead_code))]
     session_host_exe: Option<String>,
     vendor_vk: VerifyingKey,
     single_shot: bool,

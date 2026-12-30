@@ -16,6 +16,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 classgrid-teacher = { path = ".." }
 classgrid-proto = { path = "../../../crates/classgrid-proto" }
+classgrid-net = { path = "../../../crates/classgrid-net" }
 classgrid-license = { path = "../../../crates/classgrid-license" }
 classgrid-sys = { path = "../../../crates/classgrid-sys" }
 classgrid-classroom = { path = "../../../crates/classgrid-classroom" }

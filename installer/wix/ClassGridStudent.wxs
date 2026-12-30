@@ -43,7 +43,7 @@
             <RegistryValue Name="ClassroomId" Type="string" Value="[CLASSROOM_ID]" />
           </RegistryKey>
 
-          <!-- Install Session 0 Service under NT AUTHORITY\SYSTEM with SCM --service mode -->
+          <!-- Install Session 0 Service under NT AUTHORITY\SYSTEM with SCM service mode -->
           <ServiceInstall
               Id="ClassGridServiceInstall"
               Name="ClassGridService"

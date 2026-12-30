@@ -11,6 +11,7 @@ use std::path::Path;
 
 use ed25519_dalek::{SigningKey, VerifyingKey};
 
+#[cfg(debug_assertions)]
 use crate::decode_key_bytes;
 
 /// Compile-time XOR mask applied to the embedded 32-byte Ed25519 public key so raw key bytes
