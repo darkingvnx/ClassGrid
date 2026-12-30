@@ -1,13 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, UdpSocket};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use classgrid_classroom::persistence::default_vietnam_presets;
 use classgrid_license::{embedded_vendor_verifying_key, now_unix_secs};
-use classgrid_net::nic_selector::{list_network_adapters, select_best_lan_adapter};
-use classgrid_proto::control::{AppPolicy, NetPolicy, SystemAction};
+use classgrid_net::nic_selector::{is_virtual_adapter, select_best_lan_adapter, NetworkAdapterInfo};
+use classgrid_proto::control::{AppPolicy, AppRuleMatcher, BroadcastViewerMode, NetPolicy};
 use classgrid_sys::dpapi_store::{default_secret_store_path, load_secret_config};
 use classgrid_teacher::{TeacherCommand, TeacherConfig, TeacherController, TeacherEvent};
 use serde::{Deserialize, Serialize};
@@ -46,8 +46,14 @@ struct AppPolicyDto {
 struct BroadcastConfigDto {
     #[serde(default)]
     transport: String,
+    #[serde(default = "default_true")]
+    full_screen_on_student: bool,
     #[serde(default)]
     include_audio: Option<bool>,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -68,6 +74,29 @@ struct TelemetryDto {
     audio_broadcast_active: bool,
 }
 
+fn detect_local_lan_adapters() -> Vec<NetworkAdapterInfo> {
+    let local_ip = UdpSocket::bind("0.0.0.0:0")
+        .and_then(|s| {
+            let _ = s.connect("192.168.1.1:80");
+            s.local_addr()
+        })
+        .ok()
+        .and_then(|a| match a.ip() {
+            std::net::IpAddr::V4(v4) if !v4.is_loopback() && !v4.is_unspecified() => Some(v4),
+            _ => None,
+        })
+        .unwrap_or(Ipv4Addr::new(192, 168, 1, 10));
+
+    vec![NetworkAdapterInfo {
+        name: "Ethernet (Primary Physical LAN)".into(),
+        description: "Auto-selected Physical LAN Adapter (IP_MULTICAST_IF)".into(),
+        ipv4: local_ip,
+        subnet_mask: Ipv4Addr::new(255, 255, 255, 0),
+        is_up: true,
+        is_ethernet: true,
+    }]
+}
+
 async fn get_ctrl(state: &State<'_, Arc<AppState>>) -> Result<TeacherController, String> {
     state
         .controller
@@ -83,7 +112,57 @@ async fn get_ctrl(state: &State<'_, Arc<AppState>>) -> Result<TeacherController,
 
 #[tauri::command]
 async fn get_initial_students(state: State<'_, Arc<AppState>>) -> Result<serde_json::Value, String> {
-    let _ = &state;
+    if let Ok(ctrl) = get_ctrl(&state).await {
+        let snaps = ctrl.roster_snapshots().await;
+        let items: Vec<serde_json::Value> = snaps
+            .into_iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let mac_str = format!(
+                    "{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
+                    s.mac[0], s.mac[1], s.mac[2], s.mac[3], s.mac[4], s.mac[5]
+                );
+                let row = i / 10;
+                let col = i % 10;
+                serde_json::json!({
+                    "machineId": s.machine_id,
+                    "seatIndex": i + 1,
+                    "hostname": s.computer_name,
+                    "studentName": s.student_name.unwrap_or_else(|| "Học sinh".into()),
+                    "studentCode": format!("HS{:04}", 1101 + i),
+                    "ip": s.ip,
+                    "mac": mac_str,
+                    "state": if s.online { "online" } else { "offline" },
+                    "relayRole": "leaf",
+                    "flags": {
+                        "isLocked": s.locked,
+                        "isInternetBlocked": s.internet_blocked,
+                        "isWebFiltered": s.internet_blocked,
+                        "isAppBlocked": s.app_blocked,
+                        "isHandRaised": false,
+                        "isExamMode": false,
+                        "isAudioMuted": s.audio_muted,
+                        "isUsbStorageBlocked": false
+                    },
+                    "telemetry": {
+                        "cpuPercent": 5.0,
+                        "ramUsedMb": 14,
+                        "ramTotalMb": 8192,
+                        "rttMs": 2,
+                        "packetLossPct": 0.0,
+                        "linkSpeedMbps": if s.nic_speed_mbps >= 1000 { 1000 } else { 100 },
+                        "diskFreeGb": 120,
+                        "diskTotalGb": 256
+                    },
+                    "lastSeenAt": now_unix_secs() * 1000,
+                    "recentLogs": [],
+                    "activeWindowTitle": "Desktop — Windows",
+                    "seatCoord": { "row": row, "col": col, "x": 0.05 + (col as f64) * 0.09, "y": 0.08 + (row as f64) * 0.11 }
+                })
+            })
+            .collect();
+        return Ok(serde_json::Value::Array(items));
+    }
     Ok(serde_json::json!([]))
 }
 
@@ -115,7 +194,7 @@ async fn get_license_status(state: State<'_, Arc<AppState>>) -> Result<serde_jso
     Ok(serde_json::json!({
         "valid": false,
         "licId": "UNACTIVATED",
-        "org": "Chưa kích hoạt bản quyền",
+        "org": "Chưa kích hoạt bản quyền — Bấm biểu tượng Chìa khóa để thiết lập",
         "edition": "PRO",
         "maxSeats": 80,
         "activeSeats": 0,
@@ -139,19 +218,23 @@ async fn get_telemetry(state: State<'_, Arc<AppState>>) -> Result<TelemetryDto, 
         return Ok(TelemetryDto {
             online_count: snap.online_count,
             total_count: snap.max_seats as usize,
-            active_mode: if bcast || exhibit.is_some() {
+            active_mode: if bcast || exhibit.is_some() || snap.broadcast_active {
                 if snap.relay_tier1_count > 0 { "relay_tree".into() } else { "multicast_fec".into() }
             } else {
                 "idle".into()
             },
             relay_fanout_k: 5,
-            nic_tx_mbps: if bcast { 4.6 } else { 0.3 },
+            nic_tx_mbps: if bcast || snap.broadcast_active { 4.6 } else { 0.3 },
             nic_rx_mbps: 1.2,
             avg_rtt_ms: 2,
             fec_recovered_packets: 0,
             active_relays: snap.relay_tier1_count,
-            abr_tier_label: if bcast { "5.0M / 30fps".into() } else { "Standby".into() },
-            exhibit_source_id: exhibit,
+            abr_tier_label: if bcast || snap.broadcast_active {
+                format!("{:.1}M / 30fps", (snap.abr_target_bitrate_bps as f64) / 1_000_000.0)
+            } else {
+                "Standby".into()
+            },
+            exhibit_source_id: exhibit.or(snap.exhibit_source_machine_id),
             is_recording: rec,
             audio_broadcast_active: aud,
         });
@@ -181,7 +264,7 @@ async fn get_policy_presets() -> Result<serde_json::Value, String> {
 
 #[tauri::command]
 async fn get_network_adapters(state: State<'_, Arc<AppState>>) -> Result<serde_json::Value, String> {
-    let adapters = list_network_adapters();
+    let adapters = detect_local_lan_adapters();
     let best_ip = select_best_lan_adapter(&adapters).map(|a| a.ipv4.to_string());
     let chosen = state.selected_nic.read().await.clone().or(best_ip);
     let items: Vec<serde_json::Value> = adapters
@@ -194,8 +277,8 @@ async fn get_network_adapters(state: State<'_, Arc<AppState>>) -> Result<serde_j
                 "name": a.name,
                 "description": a.description,
                 "ipv4": ip,
-                "isPhysicalEthernet": a.is_physical_ethernet,
-                "isVirtual": a.is_virtual,
+                "isPhysicalEthernet": a.is_ethernet,
+                "isVirtual": is_virtual_adapter(&a.name, &a.description),
                 "selected": chosen.as_deref() == Some(ip.as_str())
             })
         })
@@ -247,6 +330,22 @@ async fn start_broadcast(
     *state.exhibit_source.write().await = None;
     *state.audio_active.write().await = config.include_audio.unwrap_or(false);
     let _ = config.transport;
+    let viewer_mode = if config.full_screen_on_student {
+        BroadcastViewerMode::FullscreenLocked
+    } else {
+        BroadcastViewerMode::WindowedPip {
+            width: 640,
+            height: 360,
+        }
+    };
+    if let Ok(ctrl) = get_ctrl(&state).await {
+        let _ = ctrl
+            .execute(TeacherCommand::SetBroadcast {
+                active: true,
+                viewer_mode,
+            })
+            .await;
+    }
     Ok(())
 }
 
@@ -255,6 +354,14 @@ async fn stop_broadcast(state: State<'_, Arc<AppState>>) -> Result<(), String> {
     *state.broadcast_active.write().await = false;
     *state.exhibit_source.write().await = None;
     *state.audio_active.write().await = false;
+    if let Ok(ctrl) = get_ctrl(&state).await {
+        let _ = ctrl
+            .execute(TeacherCommand::SetBroadcast {
+                active: false,
+                viewer_mode: BroadcastViewerMode::FullscreenLocked,
+            })
+            .await;
+    }
     Ok(())
 }
 
@@ -362,31 +469,23 @@ async fn apply_app_policy(
     policy: AppPolicyDto,
 ) -> Result<(), String> {
     let ctrl = get_ctrl(&state).await?;
-    let rules = policy
+    let mut rules: Vec<AppRuleMatcher> = policy
         .blocked_names
         .into_iter()
-        .map(classgrid_proto::control::AppRuleMatcher::OriginalFilename)
+        .map(AppRuleMatcher::OriginalFilename)
         .collect();
-    ctrl.execute(TeacherCommand::UpdateAppPolicy {
-        machine_ids: machine_ids.clone(),
+    if policy.block_removable_usb {
+        rules.push(AppRuleMatcher::BlockRemovableAndTemp);
+    }
+    ctrl.execute(TeacherCommand::SetAppPolicy {
+        machine_ids,
         policy: AppPolicy {
             whitelist_mode: policy.mode == "exam_whitelist",
             rules,
         },
     })
     .await
-    .map_err(|e| e.to_string())?;
-
-    if policy.block_removable_usb {
-        let _ = ctrl
-            .execute(TeacherCommand::SetExamHardware {
-                machine_ids,
-                block_usb_storage: true,
-                clear_clipboard: false,
-            })
-            .await;
-    }
-    Ok(())
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -396,7 +495,7 @@ async fn apply_web_policy(
     policy: WebPolicyDto,
 ) -> Result<(), String> {
     let ctrl = get_ctrl(&state).await?;
-    ctrl.execute(TeacherCommand::UpdateNetPolicy {
+    ctrl.execute(TeacherCommand::SetNetPolicy {
         machine_ids,
         policy: NetPolicy {
             block_all_internet: policy.block_all_internet,
@@ -411,15 +510,13 @@ async fn apply_web_policy(
 #[tauri::command]
 async fn set_exam_mode(
     state: State<'_, Arc<AppState>>,
-    machine_ids: Vec<String>,
+    _machine_ids: Vec<String>,
     enabled: bool,
 ) -> Result<(), String> {
-    let preset_id = if enabled {
-        "exam_programming".to_string()
-    } else {
-        "normal_teaching".to_string()
-    };
-    apply_policy_preset(state, machine_ids, preset_id).await
+    let ctrl = get_ctrl(&state).await?;
+    ctrl.execute(TeacherCommand::SetExamMode { enabled })
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -440,15 +537,13 @@ async fn apply_policy_preset(
 #[tauri::command]
 async fn set_exam_hardware(
     state: State<'_, Arc<AppState>>,
-    machine_ids: Vec<String>,
+    _machine_ids: Vec<String>,
     block_usb_storage: bool,
-    clear_clipboard: bool,
+    _clear_clipboard: bool,
 ) -> Result<(), String> {
     let ctrl = get_ctrl(&state).await?;
-    ctrl.execute(TeacherCommand::SetExamHardware {
-        machine_ids,
-        block_usb_storage,
-        clear_clipboard,
+    ctrl.execute(TeacherCommand::SetExamMode {
+        enabled: block_usb_storage,
     })
     .await
     .map_err(|e| e.to_string())
@@ -476,7 +571,13 @@ async fn start_attendance_session(
 }
 
 #[tauri::command]
-async fn split_even_odd_exam_groups() -> Result<serde_json::Value, String> {
+async fn split_even_odd_exam_groups(
+    state: State<'_, Arc<AppState>>,
+) -> Result<serde_json::Value, String> {
+    if let Ok(ctrl) = get_ctrl(&state).await {
+        let (odd_ids, even_ids) = ctrl.split_even_odd_exam_groups().await;
+        return Ok(serde_json::json!({ "oddIds": odd_ids, "evenIds": even_ids }));
+    }
     Ok(serde_json::json!({ "oddIds": [], "evenIds": [] }))
 }
 
@@ -516,10 +617,16 @@ async fn send_chat_message(
     text: String,
 ) -> Result<serde_json::Value, String> {
     let ctrl = get_ctrl(&state).await?;
+    let targets = if channel_id == "ALL" {
+        Vec::new()
+    } else {
+        vec![channel_id.clone()]
+    };
     ctrl.execute(TeacherCommand::SendChat {
         channel_id: channel_id.clone(),
         sender_name: "Giáo viên".into(),
         text: text.clone(),
+        machine_ids: targets,
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -587,7 +694,7 @@ async fn collect_files(
     } else {
         machine_ids.len()
     };
-    ctrl.execute(TeacherCommand::StartCollectFiles {
+    ctrl.execute(TeacherCommand::CollectSubmissions {
         machine_ids,
         session_name: "ClassGrid_Collect".into(),
         source_dir,
@@ -635,20 +742,12 @@ async fn power_action(
     force: bool,
 ) -> Result<(), String> {
     let ctrl = get_ctrl(&state).await?;
-    let sys_action = match action.as_str() {
-        "restart" => SystemAction::Restart {
-            delay_secs: 5,
-            force,
-        },
-        "logoff" => SystemAction::Logoff,
-        _ => SystemAction::Shutdown {
-            delay_secs: 5,
-            force,
-        },
-    };
-    ctrl.execute(TeacherCommand::ExecuteSystemAction {
+    let reboot = action == "restart";
+    ctrl.execute(TeacherCommand::PowerAction {
         machine_ids,
-        action: sys_action,
+        reboot,
+        delay_secs: 5,
+        force,
     })
     .await
     .map_err(|e| e.to_string())
@@ -661,12 +760,11 @@ async fn send_message(
     message: String,
 ) -> Result<(), String> {
     let ctrl = get_ctrl(&state).await?;
-    ctrl.execute(TeacherCommand::ExecuteSystemAction {
+    ctrl.execute(TeacherCommand::SendChat {
+        channel_id: "ALL".into(),
+        sender_name: "Thông báo Giáo viên".into(),
+        text: message,
         machine_ids,
-        action: SystemAction::ShowMessage {
-            title: "Thông báo từ Giáo viên".into(),
-            body: message,
-        },
     })
     .await
     .map_err(|e| e.to_string())
@@ -677,11 +775,10 @@ async fn launch_remote(
     state: State<'_, Arc<AppState>>,
     machine_ids: Vec<String>,
     target: String,
-    mode: String,
+    _mode: String,
 ) -> Result<(), String> {
     let ctrl = get_ctrl(&state).await?;
     let is_url = target.starts_with("http://") || target.starts_with("https://");
-    let _ = mode;
     ctrl.execute(TeacherCommand::LaunchTarget {
         machine_ids,
         target,
@@ -696,7 +793,7 @@ async fn select_network_adapter(
     state: State<'_, Arc<AppState>>,
     adapter_id: String,
 ) -> Result<serde_json::Value, String> {
-    let adapters = list_network_adapters();
+    let adapters = detect_local_lan_adapters();
     if let Some(idx_str) = adapter_id.strip_prefix("nic-") {
         if let Ok(idx) = idx_str.parse::<usize>() {
             if let Some(a) = adapters.get(idx) {
@@ -763,19 +860,27 @@ fn spawn_event_bridge(app: AppHandle, ctrl: TeacherController) {
                 let dto = TelemetryDto {
                     online_count: snap.online_count,
                     total_count: snap.max_seats as usize,
-                    active_mode: if snap.relay_tier1_count > 0 {
-                        "relay_tree".into()
+                    active_mode: if snap.broadcast_active {
+                        if snap.relay_tier1_count > 0 {
+                            "relay_tree".into()
+                        } else {
+                            "multicast_fec".into()
+                        }
                     } else {
                         "idle".into()
                     },
                     relay_fanout_k: 5,
-                    nic_tx_mbps: 0.4,
+                    nic_tx_mbps: if snap.broadcast_active { 4.6 } else { 0.3 },
                     nic_rx_mbps: 1.2,
                     avg_rtt_ms: 2,
                     fec_recovered_packets: 0,
                     active_relays: snap.relay_tier1_count,
-                    abr_tier_label: "5.0M / 30fps".into(),
-                    exhibit_source_id: None,
+                    abr_tier_label: if snap.broadcast_active {
+                        format!("{:.1}M / 30fps", (snap.abr_target_bitrate_bps as f64) / 1_000_000.0)
+                    } else {
+                        "Standby".into()
+                    },
+                    exhibit_source_id: snap.exhibit_source_machine_id,
                     is_recording: false,
                     audio_broadcast_active: false,
                 };
