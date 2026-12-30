@@ -10,8 +10,7 @@ use classgrid_net::nic_selector::{is_virtual_adapter, select_best_lan_adapter, N
 use classgrid_proto::control::{AppPolicy, AppRuleMatcher, BroadcastViewerMode, NetPolicy};
 use classgrid_sys::dpapi_store::{
     default_secret_store_path, load_secret_config, save_secret_config,
-    validate_commercial_passphrase, ClassroomSecretConfig, StudentDeployProfile,
-    DEPLOY_CONFIG_FILENAME,
+    validate_commercial_passphrase, StudentDeployProfile, DEPLOY_CONFIG_FILENAME,
 };
 use classgrid_sys::self_protect::hash_uninstall_password;
 use classgrid_teacher::{TeacherCommand, TeacherConfig, TeacherController, TeacherEvent};
@@ -336,6 +335,7 @@ async fn export_student_deploy_package(
         adapters
             .iter()
             .find(|a| chosen.as_deref() == Some(a.name.as_str()))
+            .cloned()
             .or_else(|| select_best_lan_adapter(&adapters))
             .map(|a| a.ipv4)
             .unwrap_or(Ipv4Addr::new(192, 168, 1, 10))
