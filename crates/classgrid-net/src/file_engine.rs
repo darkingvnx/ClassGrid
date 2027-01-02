@@ -104,6 +104,7 @@ pub async fn write_verified_chunk(
 
     let mut file = fs::OpenOptions::new()
         .create(true)
+        .truncate(false)
         .write(true)
         .read(true)
         .open(part_path)

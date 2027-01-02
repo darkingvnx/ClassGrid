@@ -755,7 +755,7 @@ export const SettingsWorkspace: React.FC<{
             </div>
 
             <p className="text-[12px] text-[var(--text-secondary)]">
-              Đẩy gói cập nhật qua cây P2P K=4 không cần Internet. Mỗi Student Service tự kiểm tra chữ ký Ed25519 trước khi cài âm thầm (`msiexec /qn`).
+              Đẩy gói cập nhật qua cây P2P K=4 không cần Internet. Mỗi Student Service tự kiểm tra chữ ký Ed25519 trước khi cài âm thầm (<code className="font-mono">msiexec /qn</code>).
             </p>
 
             <div className="mt-auto flex justify-end">

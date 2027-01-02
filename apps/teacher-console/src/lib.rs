@@ -254,10 +254,10 @@ impl InnerState {
     fn send_to_targets(&self, machine_ids: &[String], msg: &ControlMessage) -> usize {
         let mut count = 0;
         for (mid, student) in &self.students {
-            if machine_ids.is_empty() || machine_ids.iter().any(|id| id == mid) {
-                if student.tx.try_send(msg.clone()).is_ok() {
-                    count += 1;
-                }
+            if (machine_ids.is_empty() || machine_ids.iter().any(|id| id == mid))
+                && student.tx.try_send(msg.clone()).is_ok()
+            {
+                count += 1;
             }
         }
         count

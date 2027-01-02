@@ -896,20 +896,20 @@ export const App: React.FC = () => {
         <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
           {workspace === 'grid' && (
             <>
-              {/* EDUCLEAN PRO 5-GROUP TEACHING RIBBON */}
+              {/* EDUCLEAN PRO 5-GROUP TEACHING RIBBON (Zero-clip responsive at 1366x768) */}
               <div
-                className="shrink-0 border-b px-3 py-2 flex items-stretch gap-3 overflow-x-auto cg-scroll"
+                className="shrink-0 border-b px-2.5 py-1.5 flex flex-wrap items-stretch gap-x-2 gap-y-1.5"
                 style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
               >
                 {/* Group 1: Broadcast & Recording */}
-                <div className="flex flex-col gap-1 pr-3 border-r shrink-0" style={{ borderColor: 'var(--border-subtle)' }}>
-                  <span className="text-[10.5px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+                <div className="flex flex-col gap-1 pr-2 border-r shrink-0" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <span className="text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
                     {t.grpBroadcast}
                   </span>
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
-                      className={isBroadcasting || isExhibiting ? 'cg-btn cg-btn-danger' : 'cg-btn cg-btn-primary'}
+                      className={isBroadcasting || isExhibiting ? 'cg-btn cg-btn-danger px-2 text-[12px]' : 'cg-btn cg-btn-primary px-2 text-[12px]'}
                       onClick={() => void handleToggleBroadcast()}
                     >
                       <Radio size={13} strokeWidth={1.75} />
@@ -917,7 +917,7 @@ export const App: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      className={telemetry.isRecording ? 'cg-btn cg-btn-danger-soft' : 'cg-btn'}
+                      className={telemetry.isRecording ? 'cg-btn cg-btn-danger-soft px-2 text-[12px]' : 'cg-btn px-2 text-[12px]'}
                       onClick={() => {
                         const next = !telemetry.isRecording;
                         void runAction(
@@ -934,22 +934,22 @@ export const App: React.FC = () => {
                 </div>
 
                 {/* Group 2: Classroom Engagement */}
-                <div className="flex flex-col gap-1 pr-3 border-r shrink-0" style={{ borderColor: 'var(--border-subtle)' }}>
-                  <span className="text-[10.5px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+                <div className="flex flex-col gap-1 pr-2 border-r shrink-0" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <span className="text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
                     {t.grpMonitor}
                   </span>
                   <div className="flex items-center gap-1">
-                    <button type="button" className="cg-btn" onClick={() => setAttendanceOpen(true)}>
+                    <button type="button" className="cg-btn px-2 text-[12px]" onClick={() => setAttendanceOpen(true)}>
                       <ClipboardCheck size={13} strokeWidth={1.75} />
                       <span>{t.attendance}</span>
                     </button>
-                    <button type="button" className="cg-btn" onClick={() => setPollOpen(true)}>
+                    <button type="button" className="cg-btn px-2 text-[12px]" onClick={() => setPollOpen(true)}>
                       <BarChart3 size={13} strokeWidth={1.75} />
                       <span>{t.quickPoll}</span>
                     </button>
                     <button
                       type="button"
-                      className="cg-btn"
+                      className="cg-btn px-2 text-[12px]"
                       onClick={() => setQuickInput({ mode: 'launch', ids: getTargetIds() })}
                     >
                       <ExternalLink size={13} strokeWidth={1.75} />
@@ -959,14 +959,14 @@ export const App: React.FC = () => {
                 </div>
 
                 {/* Group 3: Lock & Block (2-Way Toggles) */}
-                <div className="flex flex-col gap-1 pr-3 border-r shrink-0" style={{ borderColor: 'var(--border-subtle)' }}>
-                  <span className="text-[10.5px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+                <div className="flex flex-col gap-1 pr-2 border-r shrink-0" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <span className="text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
                     {t.grpControl}
                   </span>
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
-                      className={scopeAnyLocked ? 'cg-btn cg-btn-danger-soft' : 'cg-btn'}
+                      className={scopeAnyLocked ? 'cg-btn cg-btn-danger-soft px-2 text-[12px]' : 'cg-btn px-2 text-[12px]'}
                       onClick={() => void handleToggleLockTarget(getTargetIds(), !scopeAnyLocked)}
                     >
                       {scopeAnyLocked ? <Unlock size={13} strokeWidth={1.75} /> : <Lock size={13} strokeWidth={1.75} />}
@@ -974,7 +974,7 @@ export const App: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      className={scopeAnyNetBlocked ? 'cg-btn cg-btn-warning-soft' : 'cg-btn'}
+                      className={scopeAnyNetBlocked ? 'cg-btn cg-btn-warning-soft px-2 text-[12px]' : 'cg-btn px-2 text-[12px]'}
                       onClick={() => void handleToggleNetTarget(getTargetIds(), !scopeAnyNetBlocked)}
                     >
                       {scopeAnyNetBlocked ? <Wifi size={13} strokeWidth={1.75} /> : <WifiOff size={13} strokeWidth={1.75} />}
@@ -982,7 +982,7 @@ export const App: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      className={scopeAnyMuted ? 'cg-btn cg-btn-warning-soft' : 'cg-btn'}
+                      className={scopeAnyMuted ? 'cg-btn cg-btn-warning-soft px-2 text-[12px]' : 'cg-btn px-2 text-[12px]'}
                       onClick={() =>
                         void runAction(
                           () => classGridApi.setAudioMute(getTargetIds(), !scopeAnyMuted),
@@ -998,22 +998,22 @@ export const App: React.FC = () => {
                 </div>
 
                 {/* Group 4: Files */}
-                <div className="flex flex-col gap-1 pr-3 border-r shrink-0" style={{ borderColor: 'var(--border-subtle)' }}>
-                  <span className="text-[10.5px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+                <div className="flex flex-col gap-1 pr-2 border-r shrink-0" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <span className="text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
                     {t.grpFiles}
                   </span>
                   <div className="flex items-center gap-1">
-                    <button type="button" className="cg-btn" onClick={() => setWorkspace('files')}>
+                    <button type="button" className="cg-btn px-2 text-[12px]" onClick={() => setWorkspace('files')}>
                       <Send size={13} strokeWidth={1.75} />
                       <span>{t.distribute}</span>
                     </button>
-                    <button type="button" className="cg-btn" onClick={() => setWorkspace('files')}>
+                    <button type="button" className="cg-btn px-2 text-[12px]" onClick={() => setWorkspace('files')}>
                       <FolderDown size={13} strokeWidth={1.75} />
                       <span>{t.collect}</span>
                     </button>
                     <button
                       type="button"
-                      className={showExamGroups ? 'cg-btn cg-btn-primary' : 'cg-btn'}
+                      className={showExamGroups ? 'cg-btn cg-btn-primary px-2 text-[12px]' : 'cg-btn px-2 text-[12px]'}
                       onClick={async () => {
                         const res = await runAction(
                           () => classGridApi.splitEvenOddExamGroups(),
@@ -1031,13 +1031,13 @@ export const App: React.FC = () => {
 
                 {/* Group 5: System */}
                 <div className="flex flex-col gap-1 shrink-0">
-                  <span className="text-[10.5px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
+                  <span className="text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">
                     {t.grpSystem}
                   </span>
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
-                      className="cg-btn cg-btn-success-soft"
+                      className="cg-btn cg-btn-success-soft px-2 text-[12px]"
                       onClick={() =>
                         void runAction(
                           () => classGridApi.wakeOnLan(getTargetIds()),
@@ -1051,7 +1051,7 @@ export const App: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      className="cg-btn cg-btn-danger-soft"
+                      className="cg-btn cg-btn-danger-soft px-2 text-[12px]"
                       onClick={() => handlePowerConfirm(getTargetIds(), 'restart')}
                       title={t.restart}
                     >
@@ -1059,7 +1059,7 @@ export const App: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      className="cg-btn cg-btn-danger-soft"
+                      className="cg-btn cg-btn-danger-soft px-2 text-[12px]"
                       onClick={() => handlePowerConfirm(getTargetIds(), 'shutdown')}
                       title={t.shutdown}
                     >
@@ -1068,7 +1068,7 @@ export const App: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      className="cg-btn"
+                      className="cg-btn px-2 text-[12px]"
                       onClick={() => setQuickInput({ mode: 'message', ids: getTargetIds() })}
                       title={t.sendMessage}
                     >
@@ -1078,12 +1078,12 @@ export const App: React.FC = () => {
                 </div>
               </div>
 
-              {/* Filter + Grid/Room Map + Density Bar */}
+              {/* Filter + Grid/Room Map + Density Bar (Zero-clip responsive at 1366x768) */}
               <div
-                className="h-9 shrink-0 px-3 flex items-center justify-between gap-2 border-b overflow-x-auto cg-scroll"
+                className="min-h-9 shrink-0 px-2.5 py-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b"
                 style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
               >
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex flex-wrap items-center gap-1 shrink-0">
                   {filterPills.map((fp) => {
                     const active = filter === fp.id;
                     return (
@@ -1091,7 +1091,7 @@ export const App: React.FC = () => {
                         key={fp.id}
                         type="button"
                         onClick={() => setFilter(fp.id)}
-                        className="h-6 px-2 rounded-[4px] text-[11.5px] font-medium inline-flex items-center gap-1.5 cg-motion-fast"
+                        className="h-6 px-1.5 rounded-[4px] text-[11.5px] font-medium inline-flex items-center gap-1 cg-motion-fast"
                         style={{
                           backgroundColor: active ? 'var(--accent-soft)' : 'transparent',
                           color: active ? 'var(--accent)' : 'var(--text-secondary)',
@@ -1107,18 +1107,18 @@ export const App: React.FC = () => {
                     );
                   })}
 
-                  <div className="hidden xl:flex items-center ml-1.5">
+                  <div className="hidden 2xl:flex items-center ml-1">
                     <input
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Lọc nhanh..."
-                      className="cg-input h-6 w-36 text-[11.5px] select-text"
+                      className="cg-input h-6 w-28 text-[11.5px] select-text"
                     />
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <div
                     className="flex items-center p-0.5 rounded-[5px] border"
                     style={{ backgroundColor: 'var(--bg-base)', borderColor: 'var(--border-subtle)' }}
@@ -1177,7 +1177,7 @@ export const App: React.FC = () => {
                         max={10}
                         value={columns}
                         onChange={(e) => setColumns(Number(e.target.value))}
-                        className="hidden sm:block w-16 accent-[#2563eb] cursor-pointer"
+                        className="hidden sm:block w-14 accent-[#2563eb] cursor-pointer"
                         title={`Mật độ: ${columns} cột`}
                       />
                     </div>

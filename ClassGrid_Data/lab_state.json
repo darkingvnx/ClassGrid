@@ -1,0 +1,1229 @@
+{
+  "classroom_id": "LAB-01",
+  "room_layout": null,
+  "known_machines": {
+    "LAB01-PC001": {
+      "machine_id": "LAB01-PC001",
+      "computer_name": "LAB01-PC001",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        1
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC002": {
+      "machine_id": "LAB01-PC002",
+      "computer_name": "LAB01-PC002",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        2
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC003": {
+      "machine_id": "LAB01-PC003",
+      "computer_name": "LAB01-PC003",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        3
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC004": {
+      "machine_id": "LAB01-PC004",
+      "computer_name": "LAB01-PC004",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        4
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC005": {
+      "machine_id": "LAB01-PC005",
+      "computer_name": "LAB01-PC005",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        5
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC006": {
+      "machine_id": "LAB01-PC006",
+      "computer_name": "LAB01-PC006",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        6
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC007": {
+      "machine_id": "LAB01-PC007",
+      "computer_name": "LAB01-PC007",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        7
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC008": {
+      "machine_id": "LAB01-PC008",
+      "computer_name": "LAB01-PC008",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        8
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC009": {
+      "machine_id": "LAB01-PC009",
+      "computer_name": "LAB01-PC009",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        9
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC010": {
+      "machine_id": "LAB01-PC010",
+      "computer_name": "LAB01-PC010",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        10
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC011": {
+      "machine_id": "LAB01-PC011",
+      "computer_name": "LAB01-PC011",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        11
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC012": {
+      "machine_id": "LAB01-PC012",
+      "computer_name": "LAB01-PC012",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        12
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC013": {
+      "machine_id": "LAB01-PC013",
+      "computer_name": "LAB01-PC013",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        13
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC014": {
+      "machine_id": "LAB01-PC014",
+      "computer_name": "LAB01-PC014",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        14
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC015": {
+      "machine_id": "LAB01-PC015",
+      "computer_name": "LAB01-PC015",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        15
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC016": {
+      "machine_id": "LAB01-PC016",
+      "computer_name": "LAB01-PC016",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        16
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC017": {
+      "machine_id": "LAB01-PC017",
+      "computer_name": "LAB01-PC017",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        17
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC018": {
+      "machine_id": "LAB01-PC018",
+      "computer_name": "LAB01-PC018",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        18
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC019": {
+      "machine_id": "LAB01-PC019",
+      "computer_name": "LAB01-PC019",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        19
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC020": {
+      "machine_id": "LAB01-PC020",
+      "computer_name": "LAB01-PC020",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        20
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC021": {
+      "machine_id": "LAB01-PC021",
+      "computer_name": "LAB01-PC021",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        21
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC022": {
+      "machine_id": "LAB01-PC022",
+      "computer_name": "LAB01-PC022",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        22
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC023": {
+      "machine_id": "LAB01-PC023",
+      "computer_name": "LAB01-PC023",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        23
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC024": {
+      "machine_id": "LAB01-PC024",
+      "computer_name": "LAB01-PC024",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        24
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852209
+    },
+    "LAB01-PC025": {
+      "machine_id": "LAB01-PC025",
+      "computer_name": "LAB01-PC025",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        25
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC026": {
+      "machine_id": "LAB01-PC026",
+      "computer_name": "LAB01-PC026",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        26
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852209
+    },
+    "LAB01-PC027": {
+      "machine_id": "LAB01-PC027",
+      "computer_name": "LAB01-PC027",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        27
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852208
+    },
+    "LAB01-PC028": {
+      "machine_id": "LAB01-PC028",
+      "computer_name": "LAB01-PC028",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        28
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852209
+    },
+    "LAB01-PC029": {
+      "machine_id": "LAB01-PC029",
+      "computer_name": "LAB01-PC029",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        29
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852209
+    },
+    "LAB01-PC030": {
+      "machine_id": "LAB01-PC030",
+      "computer_name": "LAB01-PC030",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        30
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852209
+    },
+    "LAB01-PC031": {
+      "machine_id": "LAB01-PC031",
+      "computer_name": "LAB01-PC031",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        31
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852209
+    },
+    "LAB01-PC032": {
+      "machine_id": "LAB01-PC032",
+      "computer_name": "LAB01-PC032",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        32
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852209
+    },
+    "LAB01-PC033": {
+      "machine_id": "LAB01-PC033",
+      "computer_name": "LAB01-PC033",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        33
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852209
+    },
+    "LAB01-PC034": {
+      "machine_id": "LAB01-PC034",
+      "computer_name": "LAB01-PC034",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        34
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852209
+    },
+    "LAB01-PC035": {
+      "machine_id": "LAB01-PC035",
+      "computer_name": "LAB01-PC035",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        35
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852209
+    },
+    "LAB01-PC036": {
+      "machine_id": "LAB01-PC036",
+      "computer_name": "LAB01-PC036",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        36
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852209
+    },
+    "LAB01-PC037": {
+      "machine_id": "LAB01-PC037",
+      "computer_name": "LAB01-PC037",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        37
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852209
+    },
+    "LAB01-PC038": {
+      "machine_id": "LAB01-PC038",
+      "computer_name": "LAB01-PC038",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        38
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852209
+    },
+    "LAB01-PC039": {
+      "machine_id": "LAB01-PC039",
+      "computer_name": "LAB01-PC039",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        39
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852209
+    },
+    "LAB01-PC040": {
+      "machine_id": "LAB01-PC040",
+      "computer_name": "LAB01-PC040",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        40
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852209
+    },
+    "LAB01-PC041": {
+      "machine_id": "LAB01-PC041",
+      "computer_name": "LAB01-PC041",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        41
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852209
+    },
+    "LAB01-PC042": {
+      "machine_id": "LAB01-PC042",
+      "computer_name": "LAB01-PC042",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        42
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852209
+    },
+    "LAB01-PC043": {
+      "machine_id": "LAB01-PC043",
+      "computer_name": "LAB01-PC043",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        43
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852209
+    },
+    "LAB01-PC044": {
+      "machine_id": "LAB01-PC044",
+      "computer_name": "LAB01-PC044",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        44
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852209
+    },
+    "LAB01-PC045": {
+      "machine_id": "LAB01-PC045",
+      "computer_name": "LAB01-PC045",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        45
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852209
+    },
+    "LAB01-PC046": {
+      "machine_id": "LAB01-PC046",
+      "computer_name": "LAB01-PC046",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        46
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852210
+    },
+    "LAB01-PC047": {
+      "machine_id": "LAB01-PC047",
+      "computer_name": "LAB01-PC047",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        47
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852210
+    },
+    "LAB01-PC048": {
+      "machine_id": "LAB01-PC048",
+      "computer_name": "LAB01-PC048",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        48
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852210
+    },
+    "LAB01-PC049": {
+      "machine_id": "LAB01-PC049",
+      "computer_name": "LAB01-PC049",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        49
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852210
+    },
+    "LAB01-PC050": {
+      "machine_id": "LAB01-PC050",
+      "computer_name": "LAB01-PC050",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        50
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852210
+    },
+    "LAB01-PC051": {
+      "machine_id": "LAB01-PC051",
+      "computer_name": "LAB01-PC051",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        51
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852210
+    },
+    "LAB01-PC052": {
+      "machine_id": "LAB01-PC052",
+      "computer_name": "LAB01-PC052",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        52
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852210
+    },
+    "LAB01-PC053": {
+      "machine_id": "LAB01-PC053",
+      "computer_name": "LAB01-PC053",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        53
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852210
+    },
+    "LAB01-PC054": {
+      "machine_id": "LAB01-PC054",
+      "computer_name": "LAB01-PC054",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        54
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852210
+    },
+    "LAB01-PC055": {
+      "machine_id": "LAB01-PC055",
+      "computer_name": "LAB01-PC055",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        55
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852210
+    },
+    "LAB01-PC056": {
+      "machine_id": "LAB01-PC056",
+      "computer_name": "LAB01-PC056",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        56
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852210
+    },
+    "LAB01-PC057": {
+      "machine_id": "LAB01-PC057",
+      "computer_name": "LAB01-PC057",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        57
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852210
+    },
+    "LAB01-PC058": {
+      "machine_id": "LAB01-PC058",
+      "computer_name": "LAB01-PC058",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        58
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852210
+    },
+    "LAB01-PC059": {
+      "machine_id": "LAB01-PC059",
+      "computer_name": "LAB01-PC059",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        59
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852210
+    },
+    "LAB01-PC060": {
+      "machine_id": "LAB01-PC060",
+      "computer_name": "LAB01-PC060",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        60
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852210
+    },
+    "LAB01-PC061": {
+      "machine_id": "LAB01-PC061",
+      "computer_name": "LAB01-PC061",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        61
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852211
+    },
+    "LAB01-PC062": {
+      "machine_id": "LAB01-PC062",
+      "computer_name": "LAB01-PC062",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        62
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852211
+    },
+    "LAB01-PC063": {
+      "machine_id": "LAB01-PC063",
+      "computer_name": "LAB01-PC063",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        63
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852211
+    },
+    "LAB01-PC064": {
+      "machine_id": "LAB01-PC064",
+      "computer_name": "LAB01-PC064",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        64
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852211
+    },
+    "LAB01-PC065": {
+      "machine_id": "LAB01-PC065",
+      "computer_name": "LAB01-PC065",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        65
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852212
+    },
+    "LAB01-PC066": {
+      "machine_id": "LAB01-PC066",
+      "computer_name": "LAB01-PC066",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        66
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852211
+    },
+    "LAB01-PC067": {
+      "machine_id": "LAB01-PC067",
+      "computer_name": "LAB01-PC067",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        67
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852211
+    },
+    "LAB01-PC068": {
+      "machine_id": "LAB01-PC068",
+      "computer_name": "LAB01-PC068",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        68
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852212
+    },
+    "LAB01-PC069": {
+      "machine_id": "LAB01-PC069",
+      "computer_name": "LAB01-PC069",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        69
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852211
+    },
+    "LAB01-PC070": {
+      "machine_id": "LAB01-PC070",
+      "computer_name": "LAB01-PC070",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        70
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852212
+    },
+    "LAB01-PC071": {
+      "machine_id": "LAB01-PC071",
+      "computer_name": "LAB01-PC071",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        71
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852212
+    },
+    "LAB01-PC072": {
+      "machine_id": "LAB01-PC072",
+      "computer_name": "LAB01-PC072",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        72
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852212
+    },
+    "LAB01-PC073": {
+      "machine_id": "LAB01-PC073",
+      "computer_name": "LAB01-PC073",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        73
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852212
+    },
+    "LAB01-PC074": {
+      "machine_id": "LAB01-PC074",
+      "computer_name": "LAB01-PC074",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        74
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852212
+    },
+    "LAB01-PC075": {
+      "machine_id": "LAB01-PC075",
+      "computer_name": "LAB01-PC075",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        75
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852212
+    },
+    "LAB01-PC076": {
+      "machine_id": "LAB01-PC076",
+      "computer_name": "LAB01-PC076",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        76
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852213
+    },
+    "LAB01-PC077": {
+      "machine_id": "LAB01-PC077",
+      "computer_name": "LAB01-PC077",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        77
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852212
+    },
+    "LAB01-PC078": {
+      "machine_id": "LAB01-PC078",
+      "computer_name": "LAB01-PC078",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        78
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852213
+    },
+    "LAB01-PC079": {
+      "machine_id": "LAB01-PC079",
+      "computer_name": "LAB01-PC079",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        79
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852212
+    },
+    "LAB01-PC080": {
+      "machine_id": "LAB01-PC080",
+      "computer_name": "LAB01-PC080",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        80
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852146
+    },
+    "LAB01-PC081": {
+      "machine_id": "LAB01-PC081",
+      "computer_name": "LAB01-PC081",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        81
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852179
+    },
+    "LAB01-PC082": {
+      "machine_id": "LAB01-PC082",
+      "computer_name": "LAB01-PC082",
+      "mac_address": [
+        2,
+        0,
+        67,
+        71,
+        0,
+        82
+      ],
+      "last_ip": "127.0.0.1",
+      "last_seen_unix": 1798852213
+    }
+  },
+  "presets": [
+    {
+      "id": "normal_teaching",
+      "name": "Dạy học bình thường",
+      "description": "Mở Internet và ứng dụng bình thường, chỉ chặn các trang giải trí phổ biến.",
+      "block_all_internet": false,
+      "domain_whitelist_mode": false,
+      "domains": [
+        "*.tiktok.com",
+        "*.facebook.com"
+      ],
+      "app_policy": {
+        "whitelist_mode": false,
+        "rules": []
+      },
+      "block_usb_storage": false,
+      "clear_clipboard": false
+    },
+    {
+      "id": "exam_programming",
+      "name": "Thi Lập trình (C++/Python)",
+      "description": "Cắt toàn bộ Internet (giữ LAN), chỉ cho phép IDE lập trình, chặn USB lưu trữ & xóa Clipboard.",
+      "block_all_internet": true,
+      "domain_whitelist_mode": false,
+      "domains": [],
+      "app_policy": {
+        "whitelist_mode": true,
+        "rules": [
+          {
+            "OriginalFilename": "Code.exe"
+          },
+          {
+            "OriginalFilename": "codeblocks.exe"
+          },
+          {
+            "OriginalFilename": "devcpp.exe"
+          },
+          {
+            "OriginalFilename": "python.exe"
+          },
+          "BlockRemovableAndTemp"
+        ]
+      },
+      "block_usb_storage": true,
+      "clear_clipboard": true
+    },
+    {
+      "id": "exam_office_lms",
+      "name": "Thi Trắc nghiệm LMS / Tin học VP",
+      "description": "Chỉ cho phép truy cập trang thi LMS của trường, chặn USB & công cụ hệ thống.",
+      "block_all_internet": false,
+      "domain_whitelist_mode": true,
+      "domains": [
+        "*.edu.vn",
+        "lms.local"
+      ],
+      "app_policy": {
+        "whitelist_mode": false,
+        "rules": [
+          {
+            "OriginalFilename": "cmd.exe"
+          },
+          {
+            "OriginalFilename": "powershell.exe"
+          },
+          {
+            "OriginalFilename": "taskmgr.exe"
+          },
+          "BlockRemovableAndTemp"
+        ]
+      },
+      "block_usb_storage": true,
+      "clear_clipboard": true
+    }
+  ]
+}

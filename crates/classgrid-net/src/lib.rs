@@ -436,7 +436,7 @@ mod tests {
         assert_eq!(metrics.failed_files.load(Ordering::Relaxed), 0);
         let peak = metrics.peak_concurrent_uploads.load(Ordering::SeqCst);
         assert!(
-            peak <= 4 && peak >= 1,
+            (1..=4).contains(&peak),
             "ConcurrencySemaphore must bound peak simultaneous disk writes to <= 4 (got {peak})"
         );
 
