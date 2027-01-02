@@ -22,3 +22,8 @@ Thumbs.db
 .vscode/
 .idea/
 dist-v3/
+
+# Runtime QA/Dev data folders
+ClassGrid_Data/
+ClassGrid_Submissions/
+ClassGrid_Received/
